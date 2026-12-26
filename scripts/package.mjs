@@ -1,0 +1,34 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import { strict as assert } from 'node:assert';
+
+const run = promisify(execFile);
+const directory = await mkdtemp(join(tmpdir(), 'identity-package-'));
+try {
+  const { stdout } = await run('npm', ['pack', '--json', '--pack-destination', directory]);
+  const [pkg] = JSON.parse(stdout);
+  assert.ok(
+    pkg.files.every(({ path }) =>
+      /^(dist\/.*\.(js|d\.ts)|docs\/.*\.md|README\.md|LICENSE|package\.json)$/.test(path),
+    ),
+  );
+  await writeFile(
+    join(directory, 'package.json'),
+    JSON.stringify({ name: 'local-smoke', version: '1.0.0', private: true, type: 'module' }),
+  );
+  await run('npm', ['install', '--no-fund', '--no-audit', '--omit=dev', './' + pkg.filename], {
+    cwd: directory,
+  });
+  const source = fileURLToPath(new URL('package-smoke.mjs', import.meta.url));
+  const { copyFile } = await import('node:fs/promises');
+  await copyFile(source, join(directory, 'smoke.mjs'));
+  await copyFile(new URL('../test/mtls-fixture.mjs', import.meta.url), join(directory, 'mtls-fixture.mjs'));
+  const check = await run(process.execPath, ['smoke.mjs'], { cwd: directory, timeout: 60000 });
+  console.log(check.stdout.trim());
+} finally {
+  await rm(directory, { recursive: true, force: true });
+}
