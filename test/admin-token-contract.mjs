@@ -123,6 +123,39 @@ export async function adminTokens(admin) {
     await admin.users.delClientRoleMappings(link);
     await codes(full, 403);
     await codes(next, 403);
+    const secret = randomUUID();
+    const service = await admin.clients.create({
+      clientId: 'directory-reader',
+      secret,
+      enabled: true,
+      publicClient: false,
+      serviceAccountsEnabled: true,
+      fullScopeAllowed: false,
+      attributes: { [setting]: 'true' },
+    });
+    const account = await admin.clients.getServiceAccountUser(service);
+    const serviceLink = { ...link, id: account.id };
+    await admin.users.addClientRoleMappings(serviceLink);
+    await admin.clients.addClientScopeMappings({ id: service.id, client: management.id }, link.roles);
+    const issue = async () => {
+      const result = await post(issuer + '/protocol/openid-connect/token', {
+        client_id: 'directory-reader',
+        client_secret: secret,
+        grant_type: 'client_credentials',
+      });
+      assert.equal(result.status, 200);
+      return result.json();
+    };
+    await codes(await issue(), 401);
+    await admin.clients.addDefaultClientScope({ id: service.id, clientScopeId: adminScope.id });
+    const issued = await issue();
+    const serviceToken = decodeJwt(issued.access_token);
+    assert.equal(serviceToken.aud, api);
+    assert.equal(serviceToken.sub, account.id);
+    assert.equal(serviceToken.resource_access, undefined);
+    await codes(issued, 200);
+    await admin.users.delClientRoleMappings(serviceLink);
+    await codes(issued, 403);
   } finally {
     await admin.realms.del({ realm });
   }
