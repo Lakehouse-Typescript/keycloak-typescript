@@ -1,5 +1,5 @@
 import { certificates, fingerprint, tlsRequest } from './mtls-fixture.mjs';
-import { createKeycloakServer } from '@lakehouse-typescript/keycloak-typescript';
+import { createKeycloakServer } from 'keycloak-protocol';
 import { randomUUID, createPrivateKey } from 'node:crypto';
 import { calculateJwkThumbprint, generateKeyPair, exportJWK, decodeJwt, SignJWT } from 'jose';
 import { strict as assert } from 'node:assert';

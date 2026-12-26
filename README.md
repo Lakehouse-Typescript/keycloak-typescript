@@ -200,7 +200,7 @@ The server uses its own service account to read [Kubernetes issuer discovery and
 Set `issuer` to the exact value your cluster puts in the token’s `iss` claim. Use the same value in the realm’s Kubernetes provider. Set `apiServer` to the HTTPS address reachable from the server. This example uses the [service account volume](https://kubernetes.io/docs/tasks/run-application/access-api-from-pod/) mounted in the server pod.
 
 ```js
-import { createKeycloakServer } from '@lakehouse-typescript/keycloak-typescript';
+import { createKeycloakServer } from 'keycloak-protocol';
 
 const mount = '/var/run/secrets/kubernetes.io/serviceaccount';
 const server = await createKeycloakServer({
@@ -2974,7 +2974,7 @@ Enable user and administrative event history independently through `events/confi
 The library uses a fresh in-memory SQLite database by default. Pass a file path to persist realms, users, keys and sessions.
 
 ```ts
-import { createKeycloakServer } from '@lakehouse-typescript/keycloak-typescript';
+import { createKeycloakServer } from 'keycloak-protocol';
 
 const password = process.env.KC_BOOTSTRAP_ADMIN_PASSWORD;
 if (!password) throw new Error('Set an initial administrator password');
