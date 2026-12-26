@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { isoDate, localDate } from '../dist/profile-date.js';
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -225,4 +226,31 @@ test('Disabling verification cancels pending forms while explicit profile update
   assert.deepEqual((await admin.users.findOne({ id: alice.id })).attributes.team, ['support']);
   await admin.authenticationManagement.updateRequiredAction({ alias }, action);
   assert.equal((await grant(baseUrl, alice.password)).status, 200);
+});
+
+test('Profile dates respect calendar boundaries, regional order and local digits', () => {
+  for (const input of ['0000-02-29', '2000-02-29', '2024-12-31', '+10000-01-01'])
+    assert.equal(isoDate(input), true, input);
+  for (const input of [
+    '1900-02-29',
+    '2024-04-31',
+    '2024-13-01',
+    '2024-01-00',
+    '2024-01-01T00:00Z',
+    '-0000-01-01',
+  ])
+    assert.equal(isoDate(input), false, input);
+  for (const locale of ['en-US', 'en-GB', 'de', 'fr', 'ar-EG', 'ja', 'zh-CN']) {
+    const format = new Intl.DateTimeFormat(locale, {
+      dateStyle: 'short',
+      timeZone: 'UTC',
+      calendar: 'gregory',
+    });
+    const date = format.format(Date.UTC(2024, 1, 29));
+    assert.equal(localDate(date, locale), true, locale);
+    assert.equal(localDate(date + '!', locale), false, locale);
+  }
+  assert.equal(localDate('29/02/24', 'en_GB'), true);
+  assert.equal(localDate('29/02/24', 'en_US'), false);
+  assert.equal(localDate('29.02.2100', 'de'), false);
 });

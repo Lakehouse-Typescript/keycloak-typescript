@@ -1,11 +1,13 @@
+import { recoveryData } from './recovery-record.js';
+import { isWebAuthn, webAuthnRecord } from './webauthn-record.js';
+import { passwordRecord, passwordHash, verifyPassword } from './password-hash.js';
 import { currentCertificateProof } from './x509-proof.js';
 import { removeSessions, type LogoutContext } from './backchannel-logout.js';
 import { liveSession, type ActionProof } from './action-age.js';
-import { recoveryCount, recoveryType } from './recovery-config.js';
+import { recoveryType } from './recovery-config.js';
 import { randomUUID } from 'node:crypto';
-import { passwordProblem, reusePolicy } from './password-policy.js';
-import type { User } from './model.js';
-import { hash, verify } from '@node-rs/argon2';
+import { passwordProblem, reusePolicy, passwordHashPolicy } from './password-policy.js';
+import type { Realm, User } from './model.js';
 import type { DB } from './database.js';
 import { digest, fail, string } from './http.js';
 import { unsynced, value, type Provider } from './ldap-config.js';
@@ -37,30 +39,6 @@ export async function endOtherSessions(db: DB, context: LogoutContext, userId: s
     sessions.where((q) => q.whereNull('sso').orWhereNot({ sso: proof.sso }));
   await removeSessions(db, sessions, context, { notifyProvider: true });
 }
-const argonOptions = { memoryCost: 65536, timeCost: 3, parallelism: 1, outputLen: 32 };
-export const passwordStrength =
-  'Argon2id-1.3[m=' +
-  argonOptions.memoryCost +
-  ',t=' +
-  argonOptions.timeCost +
-  ',p=' +
-  argonOptions.parallelism +
-  ']';
-const passwordData = JSON.stringify({
-  hashIterations: argonOptions.timeCost,
-  algorithm: 'argon2',
-  additionalParameters: {
-    memory: [String(argonOptions.memoryCost)],
-    parallelism: [String(argonOptions.parallelism)],
-    hashLength: [String(argonOptions.outputLen)],
-    type: ['id'],
-    version: ['1.3'],
-  },
-});
-export async function passwordHash(value: unknown) {
-  return hash(string(value, 'password', 4096), argonOptions);
-}
-
 export interface PasswordReplacement {
   encoded: string;
   previous: string | null;
@@ -92,7 +70,7 @@ async function localPasswordAllowed(db: DB, user: User) {
   return unsynced(provider) && value(provider, 'enabled', 'true') === 'true';
 }
 
-// Check one Argon2 hash at a time to keep memory use independent of history length.
+// Check one password hash at a time to keep memory use independent of history length.
 export async function preparePassword(
   db: DB,
   user: User,
@@ -101,22 +79,22 @@ export async function preparePassword(
 ): Promise<PasswordReplacement | string> {
   if (!(await localPasswordAllowed(db, user))) return 'Directory passwords are read only';
   const value = string(raw, 'password', 4096);
-  const problem = passwordProblem(value, user, policy);
+  const problem = await passwordProblem(db, value, user, policy);
   if (problem) return problem;
   const current = await userPassword(db, user.id);
   const { enabled, previous, cutoff } = reusePolicy(policy);
   const reused = 'Choose a password you have not used recently.';
-  if (enabled && current?.type === 'password' && (await verify(current.secret, value))) return reused;
+  if (enabled && current?.type === 'password' && (await verifyPassword(current.secret, value))) return reused;
   if (previous || cutoff !== undefined) {
     const records = history(db, user.id).select('created', 'secret');
     if (cutoff === undefined) records.limit(previous);
     for (const [index, record] of (await records).entries()) {
       if (index >= previous && (cutoff === undefined || Number(record.created) <= cutoff)) break;
-      if (await verify(record.secret, value)) return reused;
+      if (await verifyPassword(record.secret, value)) return reused;
     }
   }
   return {
-    encoded: await passwordHash(value),
+    encoded: await passwordHash(value, passwordHashPolicy(policy)),
     previous: current?.id ?? null,
     policy,
     ...(user.federationLink ? { directory: user.federationLink } : {}),
@@ -205,6 +183,22 @@ export async function storePassword(
     label: current?.label ?? null,
   });
 }
+// A policy refresh changes only the hash. A simultaneous reset rotates the ID and always wins.
+export async function refreshPassword(
+  db: DB,
+  realm: Pick<Realm, 'id' | 'passwordPolicy'>,
+  verified: { id: string; user_id: string; secret: string },
+  encoded: string,
+) {
+  return db.transaction(async (tx) => {
+    const row = await tx('realms').where({ id: realm.id }).forUpdate().first('settings');
+    if (!row || (JSON.parse(row.settings).passwordPolicy ?? '') !== realm.passwordPolicy) return false;
+    const updated = await tx('credentials')
+      .where({ id: verified.id, user_id: verified.user_id, type: 'password', secret: verified.secret })
+      .update({ secret: encoded });
+    return updated === 1;
+  });
+}
 export function publicCredential(db: DB, userId: string, id: string) {
   return db('credentials')
     .where({ user_id: userId })
@@ -218,6 +212,12 @@ export function userPassword(db: DB, userId: string) {
     .orderByRaw('case when type = ? then 0 else 1 end', ['password'])
     .first();
 }
+export function storedLabel(value: unknown) {
+  if (value == null) return null;
+  if (typeof value !== 'string' || value.length > 255 || value.includes('\0'))
+    fail(400, 'Invalid credential label');
+  return value;
+}
 export interface CredentialSummary {
   id?: string;
   type: string;
@@ -226,12 +226,32 @@ export interface CredentialSummary {
   credentialData?: string;
   userLabel?: string;
 }
-export async function credentials(db: DB, userId: string): Promise<CredentialSummary[]> {
-  const rows = await db('credentials')
-    .where({ user_id: userId })
+export async function credentials(db: DB, userId: string, types?: string[]): Promise<CredentialSummary[]> {
+  const query = db('credentials')
+    .leftJoin('webauthn_keys as k', 'k.credential_id', 'credentials.id')
+    .where({ user_id: userId });
+  if (types) query.whereIn('type', types.includes('password') ? [...types, 'ldap-password'] : types);
+  const rows = await query
     .orderByRaw('case when type = ? then 1 else 0 end', ['ldap-password'])
     .orderBy(['position', 'created', 'id'])
-    .select('id', 'password_id', 'type', 'label', 'created', 'recovery_remaining', 'otp_data');
+    .select(
+      'id',
+      'password_id',
+      'type',
+      'label',
+      'created',
+      'recovery_remaining',
+      'otp_data',
+      'k.rp_id',
+      'k.external_id',
+      'k.public_key',
+      'k.counter',
+      'k.aaguid',
+      'k.transports',
+      db.raw(
+        "case when type in ('password','password-history','webauthn','webauthn-passwordless') then secret end as encoded",
+      ),
+    );
   const link = rows.some((r) => r.type === 'ldap-password')
     ? await db('ldap_links').where({ user_id: userId }).first('provider')
     : undefined;
@@ -242,18 +262,17 @@ export async function credentials(db: DB, userId: string): Promise<CredentialSum
           id: r.password_id ?? r.id,
           type: r.type,
           createdDate: Number(r.created),
-          ...(['password', 'password-history'].includes(r.type) ? { credentialData: passwordData } : {}),
+          ...(['password', 'password-history'].includes(r.type)
+            ? { credentialData: passwordRecord(r.encoded).credentialData }
+            : {}),
+          ...(isWebAuthn(r.type) && r.external_id ? { credentialData: webAuthnRecord(r, r.encoded) } : {}),
           ...(r.type === 'otp' && r.otp_data ? { credentialData: r.otp_data } : {}),
           ...(r.type === recoveryType
             ? {
-                credentialData: JSON.stringify({
-                  algorithm: 'SHA-512',
-                  totalCodes: recoveryCount,
-                  remainingCodes: r.recovery_remaining,
-                }),
+                credentialData: recoveryData(r.recovery_remaining),
               }
             : {}),
-          ...(r.label ? { userLabel: r.label } : {}),
+          ...(r.label != null ? { userLabel: r.label } : {}),
         },
   );
 }

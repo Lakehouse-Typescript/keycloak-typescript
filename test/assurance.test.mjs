@@ -9,6 +9,7 @@ import { decodeJwt } from 'jose';
 import { fixture, post } from './fixture.mjs';
 import { cookie, submit } from './forms.mjs';
 import { contextFixture, stepFlow, essential, levelProvider } from './assurance-contract.mjs';
+import { credentialApi } from './account-credentials-contract.mjs';
 import { priorLevel } from '../dist/assurance.js';
 
 const realm = 'step';
@@ -82,6 +83,30 @@ test('Step-up keeps the session ID, isolates prior refresh grants and serves the
   acr(Object.fromEntries(values), 'mfa');
   const impossible = await start({ claims: essential('3') }, prior);
   assert.equal(impossible.status, 400);
+});
+
+test('Account removal checks the level in each token and commits a single removal', async (t) => {
+  const { app, admin, alice, password, challenge, finish, issuer } = await setup(t);
+  const roles = (await admin.clientScopes.find()).find((s) => s.name === 'roles');
+  await admin.clients.addDefaultClientScope({ id: app.id, clientScopeId: roles.id });
+  const { prior, first } = await password();
+  const { verify } = await challenge(prior);
+  const elevated = await finish(await verify());
+  acr(elevated, 'mfa');
+  const [otp] = (await admin.users.getCredentials({ id: alice.id })).filter((c) => c.type === 'otp');
+  const path = '/' + otp.id;
+  const basic = credentialApi(issuer, first.access_token);
+  await basic(path, 'DELETE', undefined, 403);
+  assert.equal((await basic('?type=otp'))[0].userCredentialMetadatas.length, 1);
+  const remove = async () =>
+    (
+      await fetch(issuer + '/account/credentials' + path, {
+        method: 'DELETE',
+        headers: { authorization: 'Bearer ' + elevated.access_token },
+      })
+    ).status;
+  assert.deepEqual((await Promise.all([remove(), remove()])).sort(), [204, 404]);
+  assert.deepEqual((await basic('?type=otp'))[0].userCredentialMetadatas, []);
 });
 
 test('Credential actions use the strongest available method and preserve the current session on removal', async (t) => {

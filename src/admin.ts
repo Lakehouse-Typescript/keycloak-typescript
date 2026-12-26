@@ -1,3 +1,9 @@
+import { vcEnabled } from './vc-config.js';
+import { vcAdmin } from './verifiable-credentials.js';
+import { validatePasswordLists } from './password-policy.js';
+import { adminV2, type UserAccess, type AdminV2 } from './admin-v2-evaluation.js';
+import { activeV2, provisionAdmin } from './admin-v2.js';
+import { checkDefault } from './parameterized-scopes.js';
 import { authorizedRoles } from './oidc-claims.js';
 import { targetsAdminApi } from './admin-client.js';
 import { groupList, groupViews, groupCount, type GroupRights } from './group-views.js';
@@ -27,7 +33,7 @@ import { registerNode, notifications } from './client-nodes.js';
 import { policyView, policySettings } from './client-policies.js';
 import { clientSecretOperation } from './client-secrets.js';
 import { registrationPolicies, registrationPolicyType, changePolicy } from './registration-policy.js';
-import { importResources, writeUser, removeGroup, removeClient } from './realm-import.js';
+import { importRealm, importResources, writeUser, removeGroup, removeClient } from './realm-import.js';
 import { exportRealm, findGroup } from './realm-export.js';
 import { availableScopes, evaluateScopes } from './scope-evaluation.js';
 import { adjustRealmSessions } from './session-policy.js';
@@ -72,7 +78,6 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { DB } from './database.js';
 import {
   Directory,
-  createRealm,
   publicRealm,
   storedRealm,
   realmByName,
@@ -104,7 +109,7 @@ export async function authorize(
     const identity = await new Tokens(dir, issuer).resource(req);
     if (!identity) continue;
     if (!targetsAdminApi(identity.payload, issuer)) fail(401, 'Admin API audience and scope required');
-    const actor: Actor & { groupRights?: GroupRights } = {
+    const actor: Actor & { groupRights?: GroupRights; userAccess?: UserAccess; scoped?: AdminV2 } = {
       realmId: source.id,
       clientId: identity.client.id,
       userId: identity.user.id,
@@ -118,6 +123,15 @@ export async function authorize(
       const has = (permission: string) =>
         roles.some((r) => r.clientRole && r.containerId === management.id && r.name === permission);
       if (has('realm-admin')) return actor;
+      if (
+        resource === 'clients' &&
+        parts[2] &&
+        parts[2] === source.adminPermissionsClient?.id &&
+        op === 'authz'
+      ) {
+        if (has('manage-realm') || (req.method === 'GET' && has('view-realm'))) return actor;
+        fail(403, 'Forbidden');
+      }
       const canViewGroups = has('view-users') || has('manage-users');
       const manage = has('manage-users');
       const groupRights: GroupRights = {
@@ -146,6 +160,7 @@ export async function authorize(
           resource === 'groups' &&
           (!parts[2] || parts[2] === 'count') &&
           !canViewGroups &&
+          !activeV2(dir) &&
           has('query-groups')
         )
           return parts[2] === 'count' ? reader() : { ...actor, queryOnly: true };
@@ -169,25 +184,71 @@ export async function authorize(
         (has('view-realm') || has('manage-realm'))
       )
         return actor;
-      if (fineGrained) {
+      const administrator = {
+        user: identity.user,
+        client: identity.client,
+        claims: identity.payload,
+        roles: roles.map((r) => r.id),
+        scope: typeof identity.payload.scope === 'string' ? identity.payload.scope : '',
+      };
+      const v2 = activeV2(dir) ? await adminV2(dir, administrator) : undefined;
+      if (
+        resource === 'users' &&
+        req.method === 'GET' &&
+        !canViewGroups &&
+        (!parts[2] || parts[2] === 'count')
+      ) {
+        if (v2 && (has('query-users') || v2.allowed('Users', '', 'view')))
+          return { ...actor, userAccess: v2.user };
+        if (!fineGrained && has('query-users')) return { ...actor, queryOnly: true };
+      }
+      if (v2 && req.method === 'GET') {
         if (
-          await delegated(
-            dir,
-            management,
-            {
-              user: identity.user,
-              client: identity.client,
-              claims: identity.payload,
-              roles: roles.map((r) => r.id),
-              scope: typeof identity.payload.scope === 'string' ? identity.payload.scope : '',
-            },
-            has,
-            req,
-            parts,
-            groupRights,
-          )
+          resource === 'clients' &&
+          !has('manage-clients') &&
+          !has('view-clients') &&
+          !op &&
+          (parts[2]
+            ? v2.allowed('Clients', parts[2], 'view')
+            : has('query-clients') || v2.allowed('Clients', '', 'view'))
         )
+          return { ...actor, scoped: v2 };
+        if (
+          resource === 'organizations' &&
+          !has('manage-organizations') &&
+          !has('view-organizations') &&
+          !op &&
+          (!parts[2] || parts[2] === 'count') &&
+          (has('query-organizations') || v2.allowed('Organizations', '', 'view'))
+        )
+          return { ...actor, scoped: v2 };
+        if (resource === 'groups' && !canViewGroups) {
+          groupRights.forGroup = (id) => ({
+            view: v2.allowed('Groups', id, 'view'),
+            viewMembers: v2.allowed('Groups', id, 'view-members'),
+            manageMembers: v2.allowed('Groups', id, 'manage-members'),
+            manage: v2.allowed('Groups', id, 'manage'),
+            manageMembership: v2.allowed('Groups', id, 'manage-membership'),
+          });
+          if (
+            (!parts[2] || parts[2] === 'count') &&
+            !op &&
+            (has('query-groups') || v2.allowed('Groups', '', 'view'))
+          )
+            return reader();
+          if (parts[2] && op === 'children' && v2.allowed('Groups', parts[2], 'view')) return reader();
+        }
+      }
+      if (v2 && resource === 'organizations' && parts[2] && parts[2] !== 'count' && !op) {
+        if (req.method === 'GET' && v2.allowed('Organizations', parts[2], 'view')) return actor;
+        if (req.method === 'PUT' && v2.allowed('Organizations', parts[2], 'manage')) return actor;
+      }
+      if (fineGrained || v2) {
+        if (await delegated(dir, management, administrator, has, req, parts, groupRights, v2)) {
+          if (v2 && resource === 'users' && req.method === 'GET' && !canViewGroups)
+            return { ...reader(), userAccess: v2.user };
           return req.method === 'GET' ? reader() : actor;
+        }
         if (managementPath(parts)) fail(403, 'Forbidden');
       }
       if (resource === 'client-policies' || resource === 'client-types') {
@@ -340,6 +401,7 @@ export async function authorize(
         (!has('manage-users') || !viewProviders)
       )
         fail(403, 'Forbidden');
+      if (resource === 'users' && op === 'vc' && has('manage-users')) return actor;
       if (resource === 'users' && op === 'consents' && req.method === 'DELETE' && has('manage-users'))
         return actor;
       if (resource === 'users' && op === 'federated-identity' && has('manage-users')) return actor;
@@ -471,6 +533,8 @@ export async function admin(
     sectorOrigins,
     ldap,
     actor.groupRights,
+    'userAccess' in actor ? actor.userAccess : undefined,
+    'scoped' in actor ? actor.scoped : undefined,
   );
   if (req.method !== 'GET' && parts[0] && !(req.method === 'DELETE' && parts.length === 1)) {
     const realm = await realmByName(db, parts[0]);
@@ -495,6 +559,8 @@ async function dispatch(
   sectorOrigins?: ReadonlySet<string>,
   ldap?: LdapAccess,
   rights?: GroupRights,
+  userAccess?: UserAccess,
+  scoped?: AdminV2,
 ) {
   const [realm, resource, id, op, child, more, extra, target] = parts;
   if (realm && (resource === 'events' || resource === 'admin-events')) {
@@ -530,8 +596,7 @@ async function dispatch(
           if (smtp[key] === '**********') delete smtp[key];
         data.smtpServer = smtp;
       }
-      const dir = await createRealm(db, data, undefined, typesEnabled, sectorOrigins, updater);
-      await importResources(dir, data, false, fineGrained);
+      const dir = await importRealm(db, data, { typesEnabled, sectorOrigins, updater, fineGrained });
       return created(reply, url, dir.realm.realm);
     }
     fail(405, 'Method not allowed');
@@ -683,6 +748,10 @@ async function dispatch(
     if (put) {
       if (body().realm !== undefined && body().realm !== realm) fail(400, 'Realm rename requires migration');
       const settings = realmSettings(body(), info);
+      if (!vcEnabled(db)) settings.verifiableCredentialsEnabled = info.verifiableCredentialsEnabled;
+      if (body().passwordPolicy !== undefined) await validatePasswordLists(db, settings.passwordPolicy);
+      if (settings.adminPermissionsEnabled && !info.adminPermissionsEnabled)
+        Object.assign(settings, { adminPermissionsClient: await provisionAdmin(dir) });
       validateBindings(await authentication(db, info.id, true), settings);
       if (realm === 'master' && !settings.enabled) fail(400, 'Master realm must remain enabled');
       await db('realms')
@@ -708,7 +777,8 @@ async function dispatch(
       return groupViews(dir, await dir.assigned('group', 'group'), { brief: true });
     if (get && !id) return dir.assigned(kind, assignment);
     if (id && !op && (put || del)) {
-      await dir.get(kind, id);
+      if (put && assignment === 'default') checkDefault(await dir.get('scope', id));
+      else await dir.get(kind, id);
       if (put) await db('realm_assignments').insert({ target: id, assignment }).onConflict('target').merge();
       else await db('realm_assignments').where({ target: id, assignment }).delete();
       return noContent(reply);
@@ -778,7 +848,11 @@ async function dispatch(
     if (!id || id === 'count' || resource === 'ui-ext') {
       if (get) {
         if (resource === 'users') {
-          const result = await userSearch(dir, q, id === 'count');
+          const result = await userSearch(dir, q, id === 'count', userAccess);
+          if (userAccess && typeof result !== 'number')
+            return Promise.all(
+              result.map(async (user) => ({ ...visibleUser(info, user), access: await userAccess(user.id) })),
+            );
           return typeof result === 'number' ? result : result.map((user) => visibleUser(info, user));
         }
         const exact = q.exact === 'true';
@@ -830,6 +904,7 @@ async function dispatch(
       reply.code(404);
       return { errorMessage: 'User not found' };
     }
+    if (op === 'vc' && !extra) return vcAdmin(dir, user, req, reply, child, more);
     if (op === 'consents') {
       if (get && !child) return adminConsents(dir, user);
       if (del && child && !more) {
@@ -895,6 +970,7 @@ async function dispatch(
         const identities = await linkedIdentities(dir, id);
         return {
           ...visibleUser(info, user),
+          ...(userAccess ? { access: await userAccess(id) } : {}),
           ...(identities.length ? { federatedIdentities: identities } : {}),
           ...(q.userProfileMetadata === 'true'
             ? { userProfileMetadata: profileMetadata(info, 'admin', '', true, false, user) }
@@ -976,10 +1052,11 @@ async function dispatch(
       parts.slice(2),
       url,
       q,
+      scoped,
     );
   if (resource === 'groups') {
     if (get && !id) return groupList(dir, q, rights);
-    if (get && id === 'count' && !op) return groupCount(dir, q);
+    if (get && id === 'count' && !op) return groupCount(dir, q, rights);
     if (post && (!id || (op === 'children' && !child))) {
       const data = body();
       string(data.name, 'name');
@@ -1037,8 +1114,9 @@ async function dispatch(
       if (get)
         return page(
           (await dir.list('client'))
+            .filter((c) => !scoped || scoped.allowed('Clients', c.id, 'view'))
             .filter((c) => matches(c.clientId, q.clientId, q.search !== 'true'))
-            .map(clientView),
+            .map((c) => clientView(c, scoped)),
           q,
         );
       if (post && !typesEnabled && body().type != null)
@@ -1088,7 +1166,7 @@ async function dispatch(
     if (op === 'roles')
       return roles(dir, req, reply, url, q, child, more, extra, client, false, target, rights);
     if (!op) {
-      if (get) return clientView(client);
+      if (get) return clientView(client, scoped);
       if (put) {
         await writeClient(dir, body(), client);
         return noContent(reply);
@@ -1217,8 +1295,13 @@ async function roles(
   }
   fail(404, 'Unknown role endpoint');
 }
-function clientView(client: Client) {
-  return { authenticationFlowBindingOverrides: {}, ...client };
+function clientView(client: Client, scoped?: AdminV2) {
+  const manage = scoped?.allowed('Clients', client.id, 'manage') ?? false;
+  return {
+    authenticationFlowBindingOverrides: {},
+    ...client,
+    ...(scoped ? { access: { view: true, manage, configure: manage } } : {}),
+  };
 }
 async function writeClient(dir: Directory, body: Data, existing?: Client) {
   return dir.db.transaction(async (tx) => {

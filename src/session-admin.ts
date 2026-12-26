@@ -8,7 +8,7 @@ import { now, pagination } from './http.js';
 export function liveSessions(dir: Directory, filter: Record<string, string>, offline: boolean) {
   const query = dir
     .db('sessions')
-    .where({ realm: dir.realm.id, ...filter })
+    .where({ realm: dir.realm.id, transient_grant: false, ...filter })
     .where('expires', '>', now());
   return offline ? query.whereNotNull('offline_scope_id') : query.whereNull('offline_scope_id');
 }
@@ -138,7 +138,12 @@ export async function clientSessionStats(dir: Directory) {
   const rows = await dir
     .db('sessions as s')
     .join('entities as c', 's.client_id', 'c.id')
-    .where({ 's.realm': dir.realm.id, 'c.realm': dir.realm.id, 'c.kind': 'client' })
+    .where({
+      's.realm': dir.realm.id,
+      's.transient_grant': false,
+      'c.realm': dir.realm.id,
+      'c.kind': 'client',
+    })
     .where('s.expires', '>', now())
     .groupBy('c.id', 'c.name')
     .select(

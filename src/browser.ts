@@ -2375,7 +2375,7 @@ export async function browser(
           fail(400, 'Sign in again to update your password');
         const current: User = JSON.parse(row.data);
         if (!current.enabled) fail(400, 'Account disabled');
-        if (passwordProblem(password, current, realm.passwordPolicy))
+        if (await passwordProblem(tx, password, current, realm.passwordPolicy))
           fail(400, 'Account details changed. Sign in again.');
         current.requiredActions = current.requiredActions.filter((action) => action !== 'UPDATE_PASSWORD');
         await tx('entities')

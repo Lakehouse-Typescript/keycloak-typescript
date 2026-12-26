@@ -77,6 +77,8 @@ export type Session = {
   ip_address: string | null;
   device_info: string | null;
   notes: string | null;
+  transient_grant: boolean;
+  scope_bindings: string | null;
   requested_claims: string | null;
   completed_executions: string | null;
   assurance: string | null;
@@ -227,6 +229,7 @@ export class Tokens {
     scope: string,
     options: {
       transient?: boolean;
+      transientGrant?: boolean;
       sso?: string | null;
       rememberMe?: boolean;
       organizationId?: string | undefined;
@@ -265,10 +268,11 @@ export class Tokens {
     const remember = this.realm.rememberMe && !!options.rememberMe;
     const deadlines = sessionLimits(this.realm, client, started, issued, issued, false, remember);
     // A browser can sign out before redeeming its code. Pin the subject at admission.
-    const mappers =
+    const evaluation =
       client.protocol === 'openid-connect'
-        ? (options.evaluated ?? (await effective(this.dir, client, scope, user, organizationId))).mappers
-        : [];
+        ? (options.evaluated ?? (await effective(this.dir, client, scope, user, organizationId)))
+        : undefined;
+    const mappers = evaluation?.mappers ?? [];
     const subject = pairwiseSubject(client, mappers, user.id);
     const session: Session = {
       pairwise_sub: subject ?? null,
@@ -295,6 +299,9 @@ export class Tokens {
       broker_logout: options.broker?.logout ?? null,
       organization_id: organizationId,
       notes: notes ? JSON.stringify(notes) : null,
+      transient_grant: !!options.transientGrant,
+      scope_bindings:
+        evaluation && Object.keys(evaluation.bindings).length ? JSON.stringify(evaluation.bindings) : null,
       completed_executions: options.completed ? JSON.stringify(options.completed) : null,
       assurance: sessionAssurance(options.assurance, options.cookieOnly),
       verified_levels:
@@ -367,13 +374,25 @@ export class Tokens {
   ) {
     // Direct password and service grants have no browser authentication-time note.
     const evaluated = await effective(this.dir, client, scope, user, null);
+    const service = this.grantType === 'client_credentials';
+    const notes = service
+      ? {
+          client_id: client.clientId,
+          clientId: client.clientId,
+          ...(this.ipAddress ? { clientHost: this.ipAddress, clientAddress: this.ipAddress } : {}),
+        }
+      : undefined;
     const session = await this.create(client, user, scope, {
+      transientGrant: service && !refresh,
+      notes: refresh ? notes : undefined,
       evaluated,
       limits,
       completed,
       assurance,
       ...(['password', 'client_credentials'].includes(this.grantType ?? '') ? { authenticatedAt: null } : {}),
     });
+    // Transient grants keep a revocable binding but only expose connection notes at issuance.
+    if (notes && !refresh) session.notes = JSON.stringify(notes);
     try {
       return await this.issue(client, user, session, { refresh, nonce, evaluated });
     } catch (error) {
@@ -493,6 +512,7 @@ export class Tokens {
         session.organization_id,
         options.exchange?.audiences,
         options.exchange?.restrictedScopes,
+        session.scope_bindings ? JSON.parse(session.scope_bindings) : {},
       ));
     const { active, visible } = evaluated;
     if (
@@ -510,8 +530,7 @@ export class Tokens {
     const notes = sessionNotes(session);
     const lightweight = this.lightweight || lightweightClient(client);
     const transient =
-      !!options.assertion ||
-      (lightweight && this.grantType === 'client_credentials' && options.refresh === false);
+      !!options.assertion || (this.grantType === 'client_credentials' && options.refresh === false);
     const prefix =
       tokenPrefix(lightweight, this.grantType, offline, transient) +
       (options.exchange?.restrictedScopes || options.assertion?.restricted ? '~' : '');
@@ -542,7 +561,6 @@ export class Tokens {
       },
     );
     if (options.assertion && identity) {
-      delete identity.sid;
       identity.exp = identityExpiry;
     }
     const accessId = grantTokenId(session, prefix);
@@ -705,7 +723,7 @@ export class Tokens {
       expires_in: exp - iat,
       refresh_expires_in: refresh_token && !suppress ? expires - iat : 0,
       'not-before-policy': Math.max(this.realm.notBefore, client.notBefore ?? 0),
-      session_state: options.assertion ? undefined : (session.sign_in ?? session.id),
+      session_state: transient ? undefined : (session.sign_in ?? session.id),
       scope: visible,
     };
   }

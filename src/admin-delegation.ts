@@ -1,3 +1,4 @@
+import { type AdminV2 } from './admin-v2-evaluation.js';
 import type { GroupRights } from './group-views.js';
 import type { FastifyRequest } from 'fastify';
 import type { Client, Directory, Role } from './model.js';
@@ -87,6 +88,7 @@ export async function delegated(
   req: FastifyRequest,
   parts: string[],
   rights: GroupRights,
+  v2?: AdminV2,
 ) {
   const [, area, id, op, key, extra] = parts;
   const get = req.method === 'GET',
@@ -101,28 +103,22 @@ export async function delegated(
     )
   )
     return false;
-  if (!settings && !management.authorizationServicesEnabled) return false;
+  if (settings && v2) return false;
+  if (!settings && !v2 && !management.authorizationServicesEnabled) return false;
   const target = settings ? await managementTarget(dir, parts) : undefined;
   if (target && (has('manage-' + target.domain) || (get && has('view-' + target.domain)))) return true;
-  if (!management.authorizationServicesEnabled) return false;
-  const server = await readServer(dir, management);
-  if (!server.resources.length) return false;
-  if (!server.policies.some((p) => p.policies.length > 0)) return false;
-  const decide = await decisions(dir, server, identity);
-  const allows = (kind: Target['kind'], targetId: string, ...scopes: string[]) => {
-    const descriptor = { kind, id: targetId };
-    const resource = server.resources.find(
-      (r) => r.owner.id === management.id && r.name === resourceName(descriptor),
-    );
-    if (!resource) return false;
-    return scopes.some((scope) => {
-      const permission = linkedPermission(server, resource, descriptor, scope);
-      return !!permission?.policies.length && decide(permission);
-    });
-  };
+  const allows = v2
+    ? (kind: Target['kind'], id: string, ...scopes: string[]) => {
+        const type = { users: 'Users', group: 'Groups', client: 'Clients', role: 'Roles', idp: '' }[kind];
+        return v2.allowed(type, id, ...scopes);
+      }
+    : await legacyGrants(dir, management, identity);
+  if (!allows) return false;
   const users = (...scopes: string[]) => allows('users', dir.realm.id, ...scopes);
-  const viewClient = (cid: string) => allows('client', cid, 'view', 'configure', 'manage');
-  const viewGroup = (gid: string) => allows('group', gid, 'view', 'manage');
+  const viewClient = (cid: string) =>
+    v2 ? v2.allowed('Clients', cid, 'view') : allows('client', cid, 'view', 'configure', 'manage');
+  const viewGroup = (gid: string) =>
+    v2 ? v2.allowed('Groups', gid, 'view') : allows('group', gid, 'view', 'manage');
   if (target) {
     if (target.kind === 'group')
       return get ? viewGroup(target.id) : put && allows('group', target.id, 'manage');
@@ -130,6 +126,12 @@ export async function delegated(
     return !!clientId && (get ? viewClient(clientId) : put && allows('client', clientId, 'manage'));
   }
   const accessUser = async (userId: string, write: boolean) => {
+    if (v2)
+      return (
+        has('manage-users') ||
+        (!write && has('view-users')) ||
+        (await v2.user(userId))[write ? 'manage' : 'view']
+      );
     if (has('manage-users') || users('manage')) return true;
     if (!write && (has('view-users') || users('view'))) return true;
     const visited = new Set<string>();
@@ -175,17 +177,29 @@ export async function delegated(
     return true;
   }
   if (area === 'users') {
+    if (v2 && (!id || id === 'count')) return !id && post && users('manage');
     if (!id || id === 'count') return get ? users('view', 'manage') : post && !id && users('manage');
     if (id === 'profile' || id === 'group-by-path') return false;
+    if (v2 && op === 'reset-password' && put) return has('manage-users') || (await v2.user(id)).resetPassword;
+    if (op === 'vc') return accessUser(id, !get);
     if (!op && get) return accessUser(id, false);
     if (!op && (put || del)) return accessUser(id, true);
     if (op === 'groups' && key && !extra && (put || del))
       return (
-        (users('manage-group-membership') || (await accessUser(id, true))) &&
-        (has('manage-users') || allows('group', key, 'manage', 'manage-membership'))
+        (v2
+          ? has('manage-users') || (await v2.user(id)).manageGroupMembership
+          : users('manage-group-membership') || (await accessUser(id, true))) &&
+        (has('manage-users') ||
+          (v2
+            ? allows('group', key, 'manage-membership')
+            : allows('group', key, 'manage', 'manage-membership')))
       );
     if (op === 'role-mappings' && (post || del))
-      return (users('map-roles') || (await accessUser(id, true))) && (await mappings('map-role'));
+      return (
+        (v2
+          ? has('manage-users') || (await v2.user(id)).mapRoles
+          : users('map-roles') || (await accessUser(id, true))) && (await mappings('map-role'))
+      );
     if (
       get &&
       [
@@ -205,7 +219,9 @@ export async function delegated(
   if (area === 'groups' && id && id !== 'count') {
     if (!op) return get ? viewGroup(id) : (put || del) && allows('group', id, 'manage');
     if (op === 'members' && get)
-      return users('view', 'manage') || allows('group', id, 'view-members', 'manage-members');
+      return v2
+        ? allows('group', id, 'view-members')
+        : users('view', 'manage') || allows('group', id, 'view-members', 'manage-members');
     if (op === 'children' && post) {
       if (!allows('group', id, 'manage')) return false;
       const source = object(req.body).id;
@@ -260,4 +276,24 @@ export async function delegated(
     return manage && (await mappings('map-role-composite'));
   }
   return false;
+}
+
+async function legacyGrants(dir: Directory, management: Client, identity: Identity) {
+  if (!management.authorizationServicesEnabled) return;
+  const server = await readServer(dir, management);
+  if (!server.resources.length) return;
+  if (!server.policies.some((p) => p.policies.length > 0)) return;
+  const decide = await decisions(dir, server, identity);
+  const allows = (kind: Target['kind'], targetId: string, ...scopes: string[]) => {
+    const descriptor = { kind, id: targetId };
+    const resource = server.resources.find(
+      (r) => r.owner.id === management.id && r.name === resourceName(descriptor),
+    );
+    if (!resource) return false;
+    return scopes.some((scope) => {
+      const permission = linkedPermission(server, resource, descriptor, scope);
+      return !!permission?.policies.length && decide(permission);
+    });
+  };
+  return allows;
 }

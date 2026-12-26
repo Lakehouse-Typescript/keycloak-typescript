@@ -8,7 +8,12 @@ import { now } from './http.js';
 type KeyCache = NonNullable<ReturnType<typeof getJwksCache>>;
 // Each server owns its origin set. Keep the cached verifier inputs scoped to the same server.
 const caches = new WeakMap<ReadonlySet<string>, Map<string, KeyCache>>();
-export function providerKeyCache(tokens: Tokens, provider: Provider, url: string, value?: KeyCache) {
+export function providerKeyCache(
+  tokens: Tokens,
+  provider: Provider,
+  url: string,
+  value?: KeyCache,
+): KeyCache | undefined {
   const id = JSON.stringify([tokens.realm.id, provider.internalId, provider.config.issuer, url]);
   const origins = tokens.identityProviderOrigins;
   let cache = caches.get(origins);

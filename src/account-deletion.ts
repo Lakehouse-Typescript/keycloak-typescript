@@ -18,14 +18,11 @@ export interface Deletion {
   directoryId: string | null;
 }
 
-export async function accountDeletionRole(dir: Directory, userId: string, consoleView = false) {
+export async function accountDeletionRole(dir: Directory, userId: string) {
   const account = await dir.byName('client', 'account');
   if (!account) return false;
   return (await dir.roles(userId)).some(
-    (role) =>
-      role.containerId === account.id &&
-      role.clientRole &&
-      (role.name === 'delete-account' || (consoleView && role.name === 'manage-account')),
+    (role) => role.containerId === account.id && role.clientRole && role.name === 'delete-account',
   );
 }
 

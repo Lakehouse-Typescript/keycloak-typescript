@@ -179,3 +179,209 @@ test('an existing credential keeps its public ID through upgrade, password chang
     admin.users.resetPassword({ id, credential: { type: 'password', value: password, temporary: false } }),
   );
 });
+
+test('Password providers, mixed history and sign-in refresh match Keycloak', async (t) => {
+  const { hashContract } = await import('./password-hash-contract.mjs');
+  await hashContract(await setup(t, ''));
+});
+
+test('Unusable provider settings fail before the realm policy changes', async (t) => {
+  const { policy, admin } = await setup(t, 'hashIterations(5)');
+  for (const rule of [
+    'hashAlgorithm(unknown)',
+    'hashAlgorithm',
+    'hashAlgorithm()',
+    'hashAlgorithm(toString)',
+    'hashAlgorithm(argon2) and hashAlgorithm(pbkdf2)',
+    'hashIterations(5) and hashIterations(7)',
+    'hashIterations(-2)',
+    'hashIterations(0)',
+    'hashIterations(33)',
+    'hashAlgorithm(pbkdf2) and hashIterations(10000001)',
+    'hashIterations(3.5)',
+    'hashIterations(2e3)',
+    'hashIterations(5) and length(other)',
+  ])
+    await rejected(policy(rule));
+  assert.equal((await admin.realms.findOne({ realm })).passwordPolicy, 'hashIterations(5)');
+  await policy('hashIterations(210000) and hashAlgorithm(pbkdf2-sha512)');
+});
+test('A concurrent reset or policy edit supersedes an in-flight password refresh', async (t) => {
+  const { connect } = await import('../dist/database.js');
+  const { refreshPassword, userPassword } = await import('../dist/credentials.js');
+  const { passwordHash } = await import('../dist/password-hash.js');
+  const { realmByName } = await import('../dist/model.js');
+  const dir = await mkdtemp(join(tmpdir(), 'password-refresh-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const storage = { type: 'sqlite', filename: join(dir, 'state.sqlite') };
+  const { policy, reset, id, grant, password } = await setup(t, 'hashIterations(6)', { storage });
+  const db = await connect(storage);
+  try {
+    const original = await userPassword(db, id);
+    const oldPolicy = await realmByName(db, realm);
+    const refreshed = await passwordHash(password, { algorithm: 'argon2', iterations: 6 });
+    await policy('hashIterations(7)');
+    assert.equal(await refreshPassword(db, oldPolicy, original, refreshed), false);
+    assert.ok((await userPassword(db, id)).secret === original.secret);
+    await policy('hashIterations(6)');
+    assert.equal(await refreshPassword(db, oldPolicy, original, refreshed), true);
+    assert.equal(await refreshPassword(db, oldPolicy, original, refreshed), false);
+    const current = await userPassword(db, id);
+    assert.equal(current.id, original.id);
+    assert.equal(current.created, original.created);
+    const next = randomUUID();
+    await reset(next);
+    assert.equal(await refreshPassword(db, oldPolicy, current, refreshed), false);
+    assert.equal((await grant(next)).status, 200);
+    assert.equal((await grant(password)).status, 400);
+  } finally {
+    await db.destroy();
+  }
+});
+
+test('The metrics describe the verified record on either side of a policy upgrade', async (t) => {
+  const { sample } = await import('./observability-contract.mjs');
+  const { policy, reset, grant, server } = await setup(t, 'hashAlgorithm(pbkdf2-sha256)', {
+    management: { port: 0, metrics: true },
+  });
+  const next = randomUUID();
+  await reset(next);
+  await policy('hashAlgorithm(argon2) and hashIterations(6)');
+  assert.equal((await grant(randomUUID())).status, 400);
+  assert.equal((await grant(next)).status, 200);
+  assert.equal((await grant(next)).status, 200);
+  const text = await (await fetch(server.managementAddress + '/metrics')).text();
+  const counter = 'keycloak_credentials_password_hashing_validations_total';
+  for (const outcome of ['valid', 'invalid'])
+    assert.equal(
+      sample(text, counter, { realm, algorithm: 'pbkdf2-sha256', hashing_strength: '600000', outcome }),
+      1,
+    );
+  assert.equal(
+    sample(text, counter, {
+      realm,
+      algorithm: 'argon2',
+      hashing_strength: 'Argon2id-1.3[m=7168,t=6,p=1]',
+      outcome: 'valid',
+    }),
+    1,
+  );
+  assert.ok(!text.includes(next));
+});
+
+test('Offline PBKDF2 records retain historical key sizes until verification and reject invalid parameters atomically', async (t) => {
+  const { migrateRealms } = await import('../dist/index.js');
+  const { read, write, storage } = await import('./realm-files-contract.mjs');
+  const { randomBytes, pbkdf2Sync } = await import('node:crypto');
+  const dir = await mkdtemp(join(tmpdir(), 'password-files-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const config = storage(join(dir, 'accounts.sqlite'));
+  const file = join(dir, 'realm.json'),
+    password = randomUUID(),
+    previous = randomUUID();
+  const record = (type, raw) => {
+    const salt = randomBytes(16);
+    return {
+      type,
+      createdDate: Date.now(),
+      credentialData: JSON.stringify({
+        algorithm: 'pbkdf2-sha256',
+        hashIterations: 600000,
+        additionalParameters: {},
+      }),
+      secretData: JSON.stringify({
+        value: pbkdf2Sync(raw, salt, 600000, 64, 'sha256').toString('base64'),
+        salt: salt.toString('base64'),
+        additionalParameters: {},
+      }),
+    };
+  };
+  const active = record('password', password);
+  const user = {
+    id: randomUUID(),
+    username: 'alice',
+    enabled: true,
+    firstName: 'Test',
+    lastName: 'Member',
+    email: 'alice@example.org',
+    credentials: [active, record('password-history', previous)],
+  };
+  const model = {
+    realm,
+    enabled: true,
+    passwordPolicy: 'passwordHistory(3) and hashAlgorithm(pbkdf2-sha256)',
+    users: [user],
+  };
+  const restore = async (rep) => {
+    await write(file, rep);
+    await migrateRealms(config, { action: 'import', options: { file } });
+  };
+  await restore(model);
+  for (const patch of [
+    { hashIterations: true },
+    { hashIterations: 0 },
+    { hashIterations: 10000001 },
+    { algorithm: 'unknown' },
+  ]) {
+    const invalid = structuredClone(model);
+    invalid.users[0].credentials[0].credentialData = JSON.stringify({
+      ...JSON.parse(active.credentialData),
+      ...patch,
+    });
+    await assert.rejects(() => restore(invalid));
+  }
+  for (const patch of [{ salt: 'bad' }, { value: 'AQ==' }, { value: '!!!' }]) {
+    const invalid = structuredClone(model);
+    invalid.users[0].credentials[0].secretData = JSON.stringify({
+      ...JSON.parse(active.secretData),
+      ...patch,
+    });
+    await assert.rejects(() => restore(invalid));
+  }
+  const lengths = async () => {
+    await migrateRealms(config, { action: 'export', options: { file, realm } });
+    return (await read(file)).users[0].credentials.map(
+      (c) => Buffer.from(JSON.parse(c.secretData).value, 'base64').length,
+    );
+  };
+  assert.deepEqual(await lengths(), [64, 64]);
+  const { server, admin, baseUrl } = await fixture(null, config);
+  try {
+    admin.setConfig({ realmName: realm });
+    const res = await post(baseUrl + '/realms/' + realm + '/protocol/openid-connect/token', {
+      grant_type: 'password',
+      client_id: 'admin-cli',
+      username: user.username,
+      password,
+    });
+    assert.equal(res.status, 200);
+    await rejected(
+      admin.users.resetPassword({
+        id: user.id,
+        credential: { type: 'password', value: previous, temporary: false },
+      }),
+    );
+  } finally {
+    await server.close();
+  }
+  assert.deepEqual(await lengths(), [32, 64]);
+});
+test('Refreshing an older Argon2id credential keeps its higher memory setting', async (t) => {
+  const { hash } = await import('@node-rs/argon2');
+  const dir = await mkdtemp(join(tmpdir(), 'password-memory-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const storage = { type: 'sqlite', filename: join(dir, 'old.sqlite') };
+  const { id, password, grant, list } = await setup(t, '', { storage });
+  const encoded = await hash(password, { memoryCost: 65536, timeCost: 3, parallelism: 1, outputLen: 32 });
+  const db = new Database(storage.filename);
+  try {
+    db.prepare("update credentials set secret=? where user_id=? and type='password'").run(encoded, id);
+  } finally {
+    db.close();
+  }
+  assert.equal((await grant(password)).status, 200);
+  const [active] = await list();
+  const data = JSON.parse(active.credentialData);
+  assert.equal(data.hashIterations, 5);
+  assert.deepEqual(data.additionalParameters.memory, ['65536']);
+});

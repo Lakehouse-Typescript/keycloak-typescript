@@ -24,6 +24,10 @@ function register(template: string) {
 for (const suffix of adminRoutes) register('/admin/realms' + suffix);
 for (const route of [
   '/admin/serverinfo',
+  '/admin/realms/{realm}/users/{userId}/vc/credentials',
+  '/admin/realms/{realm}/users/{userId}/vc/credentials/{credentialScopeName}',
+  '/admin/realms/{realm}/users/{userId}/vc/issued-credentials',
+  '/admin/realms/{realm}/users/{userId}/vc/issued-credentials/{id}',
   '/admin/{realm}/console/whoami',
   '/admin/{realm}/console',
   '/resources/{realm}/{ui}/{locale}',
@@ -44,15 +48,24 @@ for (const suffix of [
   'broker/{provider_id}/endpoint/descriptor',
   'broker/{provider_id}/link',
   'account',
+  'account/groups',
+  'account/organizations',
+  'account/supportedLocales',
   'account/credentials',
+  'account/verifiable-credentials',
+  'account/verifiable-credentials/{credentialScopeName}',
+  'account/issued-verifiable-credentials',
+  'account/issued-verifiable-credentials/{credentialId}',
   'account/sessions',
   'account/sessions/devices',
   'account/sessions/{id}',
   'account/applications',
   'account/applications/{clientId}/consent',
+  'account/applications/{clientId}/sessions',
   'account/linked-accounts',
   'account/linked-accounts/{provider_id}',
   'account/credentials/{credentialId}',
+  'account/credentials/{credentialId}/label',
   'account/resources',
   'account/resources/shared-with-me',
   'account/resources/shared-with-others',
@@ -69,8 +82,11 @@ for (const suffix of [
   'authz/protection/uma-policy/{id}',
   'authz/protection/resource_set',
   'authz/protection/resource_set/{id}',
-])
+]) {
   register(realm + '/' + suffix);
+  if (suffix === 'account' || suffix.startsWith('account/'))
+    register(realm + '/account/v1alpha1' + suffix.slice('account'.length));
+}
 for (const action of [
   'auth',
   'auth/device',

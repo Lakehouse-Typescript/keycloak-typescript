@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { realmFileCommand } from './realm-file-cli.js';
+import { HttpError } from './http.js';
 import { fromEnvironment } from './management.js';
 import { getCACertificates } from 'node:tls';
 import { createRequire } from 'node:module';
@@ -8,6 +10,8 @@ import { readFileSync, statSync, readdirSync, existsSync } from 'node:fs';
 import { lookupProviders } from './x509-proxy.js';
 import {
   createKeycloakServer,
+  migrateRealms,
+  type ServerOptions,
   type HttpsOptions,
   type KubernetesClusterOptions,
   type Storage,
@@ -21,8 +25,15 @@ if (process.argv.length === 3 && process.argv[2] === '--version') {
   console.log(version);
   process.exit(0);
 }
-if (process.argv.length === 3 && ['--help', '-h', 'help'].includes(process.argv[2] ?? '')) {
+if (process.argv[2] === 'help' || process.argv.slice(2).some((arg) => ['--help', '-h'].includes(arg))) {
   console.log(`Usage: ${cliName} [install-consoles]
+       ${cliName} [start | start-dev] [--import-realm]
+       ${cliName} export [--realm NAME] [--dir DIR | --file FILE] [--users STRATEGY] [--users-per-file N]
+       ${cliName} import [--dir DIR | --file FILE] [--realm NAME] [--override true|false]
+
+Directory user strategies include different_files (default), same_file, realm_file and skip.
+Startup reads data/import and skips existing realms. Offline import replaces existing realms by default.
+Offline exports contain private credentials. Store them in a protected directory.
 
 Start the identity server or install the browser consoles.
 Set KC_HTTP_HOST and KC_HTTP_PORT to select the listening address.
@@ -37,15 +48,24 @@ Options:
   --version   Print the version`);
   process.exit(0);
 }
-if (process.argv.length > 3 || (process.argv.length === 3 && process.argv[2] !== 'install-consoles')) {
+const env = process.env;
+const consoleDirectory = env.KC_CONSOLE_DIR ?? 'data/consoles';
+let command;
+try {
+  if (process.argv[2] === 'install-consoles' && process.argv.length > 3)
+    throw Error('Unexpected argument ' + process.argv[3]);
+  command = realmFileCommand(process.argv.slice(2), env);
+} catch (error) {
   console.error(
-    `${cliName}: Unexpected argument ${process.argv[process.argv[2] === 'install-consoles' ? 3 : 2]}. Run ${cliName} --help for usage.`,
+    cliName +
+      ': ' +
+      (error instanceof Error ? error.message : 'Invalid arguments') +
+      '. Run ' +
+      cliName +
+      ' --help for usage.',
   );
   process.exit(2);
 }
-
-const env = process.env;
-const consoleDirectory = env.KC_CONSOLE_DIR ?? 'data/consoles';
 if (process.argv[2] === 'install-consoles') {
   await installConsoles(consoleDirectory);
   console.log('Installed Keycloak browser resources in ' + consoleDirectory);
@@ -225,7 +245,10 @@ try {
   if (managementTls) management.https = managementTls;
   const disabled = new Set((env.KC_FEATURES_DISABLED ?? '').split(',').map((s) => s.trim()));
   const enabled = (name: string) => !disabled.has(name) && !disabled.has(name + ':v1');
-  const server = await createKeycloakServer({
+  const config: ServerOptions & { storage: Storage } = {
+    ...(command?.action === 'start' && command.importRealm
+      ? { importRealm: { dir: env.KC_IMPORT_DIR ?? 'data/import' } }
+      : {}),
     ...(https ? { https } : {}),
     ...(x509CertificateLookup ? { x509CertificateLookup } : {}),
     ...(proxyHeaders ? { proxyHeaders, proxyTrustedAddresses: list('KC_PROXY_TRUSTED_ADDRESSES') } : {}),
@@ -249,18 +272,43 @@ try {
       ...(env.KC_BCPROV_JAR ? { bouncyCastleProvider: env.KC_BCPROV_JAR } : {}),
     },
     dockerDefaultAllowAll: env.KC_DOCKER_DEFAULT_ALLOW_ALL?.toLowerCase() === 'true',
+    adminFineGrainedAuthz:
+      !disabled.has('admin-fine-grained-authz') && !disabled.has('admin-fine-grained-authz:v2'),
     features: (env.KC_FEATURES ?? '')
       .split(',')
       .map((s) => s.trim())
+      .filter(
+        (s) =>
+          enabled('parameterized-scopes') ||
+          !(s === 'parameterized-scopes' || s === 'parameterized-scopes:v1'),
+      )
+      .filter((s) => enabled('admin-fine-grained-authz') || s !== 'admin-fine-grained-authz:v1')
+      .filter((s) => enabled('oid4vc-vci') || !(s === 'oid4vc-vci' || s === 'oid4vc-vci:v1'))
       .filter((s) => enabled('docker') || !(s === 'docker' || s === 'docker:v1'))
       .filter(
         (s) =>
           s === 'docker' ||
           s === 'docker:v1' ||
+          s === 'oid4vc-vci' ||
+          s === 'oid4vc-vci:v1' ||
+          s === 'parameterized-scopes' ||
+          s === 'parameterized-scopes:v1' ||
           s === 'client-types' ||
           s === 'client-types:v1' ||
+          s === 'admin-fine-grained-authz' ||
+          s === 'admin-fine-grained-authz:v2' ||
           s === 'admin-fine-grained-authz:v1',
       ),
+    passwordBlacklist: {
+      directory:
+        env.KC_SPI_PASSWORD_POLICY__PASSWORD_BLACKLIST__BLACKLISTS_PATH ?? 'data/password-blacklists',
+      checkIntervalSeconds: Number(
+        env.KC_SPI_PASSWORD_POLICY__PASSWORD_BLACKLIST__CHECK_INTERVAL_SECONDS ?? 60,
+      ),
+      falsePositiveProbability: Number(
+        env.KC_SPI_PASSWORD_POLICY__PASSWORD_BLACKLIST__FALSE_POSITIVE_PROBABILITY ?? 0.0001,
+      ),
+    },
     workflowIntervalMs: Number(env.KC_WORKFLOW_INTERVAL_MS ?? 500),
     ldapSyncIntervalMs: Number(env.KC_LDAP_SYNC_INTERVAL_MS ?? 5000),
     ldapOrigins: (env.KC_LDAP_ORIGINS ?? '')
@@ -313,16 +361,30 @@ try {
     ...(env.KC_HOSTNAME ? { hostname: env.KC_HOSTNAME } : {}),
     ...(username && password ? { bootstrapAdmin: { username, password } } : {}),
     onError: (error) => console.error('Request failed', error instanceof Error ? error.name : 'unknown'),
-  });
-  try {
-    console.log('Listening on ' + (await server.listen()));
-    if (server.managementAddress) console.log('Management listening on ' + server.managementAddress);
-    for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => void server.close());
-  } catch (error) {
-    await server.close();
-    throw error;
+  };
+  if (command && command.action !== 'start') {
+    const result = await migrateRealms(config, command);
+    console.log(JSON.stringify(result));
+    process.exitCode = 0;
+  } else {
+    const server = await createKeycloakServer(config);
+    try {
+      console.log('Listening on ' + (await server.listen()));
+      if (server.managementAddress) console.log('Management listening on ' + server.managementAddress);
+      for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => void server.close());
+    } catch (error) {
+      await server.close();
+      throw error;
+    }
   }
 } catch (error) {
-  console.error(error instanceof Error ? error.message : 'Startup failed');
+  const offline = command?.action === 'import' || command?.action === 'export' || command?.importRealm;
+  console.error(
+    offline && !(error instanceof HttpError)
+      ? 'Realm migration failed. Check the database and file paths.'
+      : error instanceof Error
+        ? error.message
+        : 'Startup failed',
+  );
   process.exitCode = 1;
 }

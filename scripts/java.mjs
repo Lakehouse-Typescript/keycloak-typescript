@@ -84,6 +84,10 @@ const isolated = cluster
       '/tmp/keycloak/bin/kc.sh',
     ]
   : [];
+const lists = process.argv.includes('--password-policy')
+  ? await (await import('../test/password-list-contract.mjs')).passwordLists()
+  : undefined;
+if (lists) env.TEST_PASSWORD_LISTS = lists.directory;
 const server = spawn(
   cluster ? '/usr/bin/bwrap' : launcher,
   [
@@ -91,8 +95,13 @@ const server = spawn(
     'start-dev',
     '--db=dev-mem',
     ...(cluster ? ['--truststore-paths=/tmp/cluster-ca.pem'] : []),
-    '--features=client-types,admin-fine-grained-authz:v1' +
-      (process.argv.includes('--docker') ? ',docker' : ''),
+    '--features=client-types,admin-fine-grained-authz:' +
+      (process.argv.includes('--admin-v2') ? 'v2' : 'v1') +
+      (process.argv.includes('--verifiable-credentials') ? ',oid4vc-vci' : '') +
+      (process.argv.includes('--docker') ? ',docker' : '') +
+      (process.argv.includes('--parameterized-scopes') || process.argv.includes('--admin-v2')
+        ? ',parameterized-scopes'
+        : ''),
     '--http-host=127.0.0.1',
     ...(process.argv.includes('--conditional-otp') && process.argv.includes('--trusted-proxy')
       ? ['--proxy-headers=xforwarded', '--proxy-trusted-addresses=127.0.0.1,::1']
@@ -135,6 +144,12 @@ const server = spawn(
   {
     env: {
       ...(cluster ? { PATH: '/usr/bin:/bin', HOME: '/tmp', LANG: 'C.UTF-8' } : env),
+      ...(lists
+        ? {
+            JAVA_OPTS_APPEND:
+              (env.JAVA_OPTS_APPEND ?? '') + ' -Dkeycloak.password.blacklists.path=' + lists.directory,
+          }
+        : {}),
       KC_BOOTSTRAP_ADMIN_USERNAME: username,
       KC_BOOTSTRAP_ADMIN_PASSWORD: password,
     },
@@ -198,9 +213,22 @@ try {
   else if (proxy) await run('x509-proxy.mjs', proxy);
   else if (tls) await run('mtls.mjs', ...(process.argv.includes('--console') ? ['--console'] : []));
   else if (process.argv.includes('--broker-passkey')) await run('broker-post.mjs', '--passkey');
+  else if (process.argv.includes('--password-policy')) await run('password-policy.mjs');
+  else if (process.argv.includes('--verifiable-credentials'))
+    await run('verifiable-credentials.mjs', ...(process.argv.includes('--console') ? ['--console'] : []));
+  else if (process.argv.includes('--account-api'))
+    await run('account-api.mjs', ...(process.argv.includes('--console') ? ['--console'] : []));
+  else if (process.argv.includes('--account-credentials')) await run('account-credentials.mjs');
+  else if (process.argv.includes('--otp')) await run('otp.mjs');
   else if (process.argv.includes('--passkeys')) await run('passkeys.mjs');
   else if (process.argv.includes('--account-devices'))
     await run('account-devices.mjs', ...(process.argv.includes('--console') ? ['--console'] : []));
+  else if (process.argv.includes('--admin-v2'))
+    await run('admin-v2.mjs', ...(process.argv.includes('--console') ? ['--console'] : []));
+  else if (process.argv.includes('--parameterized-scopes'))
+    await run('parameterized-scopes.mjs', ...(process.argv.includes('--console') ? ['--console'] : []));
+  else if (process.argv.includes('--microprofile'))
+    await run('microprofile.mjs', ...(process.argv.includes('--console') ? ['--console'] : []));
   else if (process.argv.includes('--admin-tokens')) await run('admin-tokens.mjs');
   else if (process.argv.includes('--group-tree'))
     await run('group-tree.mjs', ...(process.argv.includes('--console') ? ['--console'] : []));
@@ -254,6 +282,7 @@ try {
     await stopped;
   } finally {
     clearTimeout(force);
+    await lists?.close();
     await cluster?.close();
   }
 }

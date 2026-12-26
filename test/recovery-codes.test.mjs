@@ -5,69 +5,16 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import Database from 'better-sqlite3';
 import { TOTP } from 'otpauth';
-import { fixture, tenant } from './fixture.mjs';
+import { fixture } from './fixture.mjs';
 import { submit } from './forms.mjs';
 import { reviewFixture } from './broker-review-contract.mjs';
 import { postFlow } from './post-broker-contract.mjs';
 
-const alias = 'CONFIGURE_RECOVERY_AUTHN_CODES',
-  kind = 'recovery-authn-codes',
-  provider = 'auth-recovery-authn-code-form';
-const redirect_uri = 'https://portal.example.org/return';
-const flow = 'Recovery codes';
-const confirm = { kcRecoveryCodesConfirmationCheck: 'on' };
-async function setup(t, options = {}, settings = {}) {
-  const app = await fixture(t, options);
-  const { admin } = app;
-  const { id, password } = await tenant(admin);
-  const api = admin.authenticationManagement;
-  await admin.clients.create({ clientId: 'app', redirectUris: [redirect_uri] });
-  await api.copyFlow({ flow: 'browser', newName: flow });
-  const steps = await api.getExecutions({ flow });
-  const step = steps.find((e) => e.providerId === provider);
-  assert.equal(step.requirement, 'DISABLED');
-  if (settings.requirement === 'REQUIRED') {
-    const parent = steps
-      .slice(0, steps.indexOf(step))
-      .reverse()
-      .find((e) => e.level === step.level - 1 && e.authenticationFlow);
-    await api.updateExecution({ flow }, { ...parent, requirement: 'REQUIRED' });
-  }
-  await api.updateExecution({ flow }, { ...step, requirement: settings.requirement ?? 'ALTERNATIVE' });
-  await admin.realms.update({ realm: 'teams' }, { browserFlow: flow });
-  await admin.users.update({ id }, { requiredActions: settings.actions ?? [alias] });
-  const records = async () => (await admin.users.getCredentials({ id })).filter((c) => c.type === kind);
-  return { ...app, id, password, api, records, login: loginFor(app.baseUrl, password) };
-}
-function loginFor(base, password) {
-  return async (action) => {
-    const url =
-      base +
-      '/realms/teams/protocol/openid-connect/auth?' +
-      new URLSearchParams({
-        client_id: 'app',
-        scope: 'openid',
-        redirect_uri,
-        response_type: 'code',
-        ...(action ? { kc_action: action } : {}),
-      });
-    return submit(await fetch(url), { username: 'alice', password });
-  };
-}
-async function read(page) {
-  assert.equal(page.status, 200);
-  assert.equal(page.headers.get('cache-control'), 'no-store');
-  const html = await page.clone().text();
-  const codes = [...html.matchAll(/<li>([A-Z1-9]{4}-[A-Z1-9]{4}-[A-Z1-9]{4})<\/li>/g)].map((m) => m[1]);
-  assert.equal(new Set(codes).size, 12);
-  return codes;
-}
-async function enroll(page) {
-  const codes = await read(page);
-  const result = await submit(page, confirm);
-  assert.equal(result.status, 302);
-  return codes;
-}
+import { alias, kind, provider, flow, confirm, setup, loginFor, read, enroll } from './recovery-fixture.mjs';
+import { recoveryMigration } from './recovery-migration.mjs';
+import { migrateRealms } from '../dist/index.js';
+import { createHash } from 'node:crypto';
+
 async function storageFor(t) {
   const directory = await mkdtemp(join(tmpdir(), 'codes-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -263,4 +210,68 @@ test('independent SQLite workers agree on consumption of a single recovery code'
   assert.deepEqual(results.map((r) => r.status).sort(), [302, 400]);
   const [record] = await app.records();
   assert.equal(JSON.parse(record.credentialData).remainingCodes, 11);
+});
+
+test('Recovery migration retains the next unused number, hides hashes from HTTP and rolls back malformed sets', async (t) => {
+  const storage = await storageFor(t);
+  await recoveryMigration(storage, async ({ file, options, codes }) => {
+    const { readFile, writeFile } = await import('node:fs/promises');
+    const original = await readFile(file, 'utf8');
+    assert.ok(codes.every((code) => !original.includes(code.replaceAll('-', ''))));
+    for (const patch of ['order', 'count', 'duplicate', 'encoding', 'algorithm', 'two']) {
+      const data = JSON.parse(original);
+      const user = data.users.find((u) => u.username === 'alice');
+      const item = user.credentials.find((c) => c.type === kind);
+      const secret = JSON.parse(item.secretData);
+      const meta = JSON.parse(item.credentialData);
+      if (patch === 'order') secret.codes[0].number = 1;
+      if (patch === 'count') meta.remainingCodes = 12;
+      if (patch === 'duplicate') secret.codes[1].encodedHashedValue = secret.codes[0].encodedHashedValue;
+      if (patch === 'encoding') secret.codes[0].encodedHashedValue = 'invalid';
+      if (patch === 'algorithm') meta.algorithm = 'unsupported';
+      if (patch === 'two') user.credentials.push(item);
+      item.secretData = JSON.stringify(secret);
+      item.credentialData = JSON.stringify(meta);
+      await writeFile(file, JSON.stringify(data));
+      await assert.rejects(
+        () => migrateRealms(options, { action: 'import', options: { file } }),
+        /recovery code/,
+      );
+    }
+    await writeFile(file, original);
+    return { file, codes };
+  });
+});
+test('Existing ID-bound recovery sets work locally and require regeneration for portable exports', async (t) => {
+  const storage = await storageFor(t);
+  const app = await setup(null, { storage });
+  let codes;
+  try {
+    codes = await enroll(await app.login());
+  } finally {
+    await app.server.close();
+  }
+  const db = new Database(storage.filename);
+  try {
+    const { id } = db.prepare('select id from credentials where type=?').get(kind);
+    const hashes = codes.map((c) =>
+      createHash('sha512')
+        .update(id + '\0' + c.replaceAll('-', ''))
+        .digest('base64url'),
+    );
+    db.prepare('update credentials set secret=? where id=?').run(JSON.stringify(hashes), id);
+  } finally {
+    db.close();
+  }
+  await assert.rejects(
+    () =>
+      migrateRealms(
+        { storage },
+        { action: 'export', options: { realm: 'teams', file: storage.filename + '.json' } },
+      ),
+    /Regenerate legacy/,
+  );
+  const server = await fixture(t, { storage, bootstrapAdmin: app.bootstrapAdmin });
+  const page = await loginFor(server.baseUrl, app.password)();
+  assert.equal((await submit(page, { recoveryCodeInput: codes[0] })).status, 302);
 });

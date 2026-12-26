@@ -1,6 +1,7 @@
+import { recoveryDigest, matchesRecoveryCode } from './recovery-record.js';
 import { enrollmentProof } from './enrollment-proof.js';
 import type { ActionProof } from './action-age.js';
-import { createHash, randomInt, randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { endOtherSessions, factorProof, nextCredentialPosition } from './credentials.js';
 import { recoveryAction, recoveryCount, recoveryType } from './recovery-config.js';
 import { digest, equal, fail, string } from './http.js';
@@ -23,10 +24,6 @@ export interface CodeChallenge extends Proof {
 }
 const alphabet = 'ABCDEFGHIJKLMNPQRSTUVWXYZ123456789';
 const sets = (db: DB, userId: string) => db('credentials').where({ user_id: userId, type: recoveryType });
-const encode = (id: string, code: string) =>
-  createHash('sha512')
-    .update(id + '\0' + code)
-    .digest('base64url');
 
 export async function generateCodes(db: DB, proof: Proof, optional: boolean) {
   const previous = await sets(db, proof.userId).first('id');
@@ -84,7 +81,7 @@ export async function saveCodes(
     )
       fail(400, 'Confirm the recovery codes shown during setup');
     const id = randomUUID();
-    const hashes = raw.split(',').map((code) => encode(id, code));
+    const hashes = raw.split(',').map(recoveryDigest);
     const position = existing?.position ?? (await nextCredentialPosition(tx, user.id));
     if (existing) await sets(tx, user.id).where({ id: existing.id }).del();
     await tx('credentials').insert({
@@ -126,7 +123,7 @@ export async function redeemCode(dir: Directory, step: CodeChallenge, input: str
     const hashes: string[] = JSON.parse(row.secret);
     if (hashes.length !== current.remaining || !hashes[0]) fail(400, 'Recovery codes unavailable');
     const code = input.replaceAll('-', '');
-    if (!/^[A-Z1-9]{12}$/.test(code) || !equal(hashes[0], encode(current.id, code))) return;
+    if (!/^[A-Z1-9]{12}$/.test(code) || !matchesRecoveryCode(hashes[0], current.id, code)) return;
     hashes.shift();
     // The position and set ID must still match when the transaction consumes this code.
     const changed = hashes.length

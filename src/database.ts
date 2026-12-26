@@ -38,6 +38,7 @@ import {
   scopeModel,
   seedOrganizationScope,
   seedOfflineScope,
+  seedApplicationScopes,
   seedSamlScope,
 } from './scopes.js';
 import knex, { type Knex } from 'knex';
@@ -809,6 +810,43 @@ export async function connect(storage: Storage, federated = true) {
           const realm = await realmByName(db, name);
           if (realm) await seedAdminClients(new Directory(db, realm));
         }
+      },
+      '068-application-scopes': async (db) => {
+        for (const { name } of await db('realms').select('name')) {
+          const realm = await realmByName(db, name);
+          if (realm) await seedApplicationScopes(new Directory(db, realm));
+        }
+      },
+      '069-transient-service-grants': async (db) => {
+        await db.schema.alterTable('sessions', (t) =>
+          t.boolean('transient_grant').notNullable().defaultTo(false),
+        );
+      },
+      '070-parameterized-scopes': async (db) => {
+        await db.schema.alterTable('sessions', (t) => t.text('scope_bindings', 'longtext').nullable());
+        await db.schema.alterTable('consent_scopes', (t) => t.text('parameters', 'longtext').nullable());
+      },
+      '071-verifiable-credentials': async (db) => {
+        await db.schema.createTable('vc_grants', (t) => {
+          t.string('id', 64).primary();
+          for (const col of ['user_id', 'scope_id'])
+            t.string(col, 64).notNullable().references('id').inTable('entities').onDelete('CASCADE');
+          t.unique(['user_id', 'scope_id']);
+          t.index('scope_id');
+          t.string('revision', 255).notNullable();
+          t.bigInteger('created').notNullable();
+          t.bigInteger('updated').notNullable();
+          t.text('attributes', 'longtext').notNullable();
+        });
+        await db.schema.createTable('vc_issued', (t) => {
+          t.string('id', 64).primary();
+          t.string('grant_id', 64).notNullable().references('id').inTable('vc_grants').onDelete('CASCADE');
+          t.index('grant_id');
+          t.string('client_id', 64).references('id').inTable('entities').onDelete('SET NULL');
+          t.string('revision', 255).notNullable();
+          t.bigInteger('issued').notNullable();
+          t.bigInteger('expires').nullable();
+        });
       },
     };
     await db.migrate.latest({

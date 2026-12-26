@@ -1,3 +1,5 @@
+import { selectLocale } from './localization.js';
+import { isoDate, localDate } from './profile-date.js';
 import { directoryFields } from './ldap-validation.js';
 import { validMailbox } from './mail.js';
 import { RE2JS } from 're2js';
@@ -97,7 +99,10 @@ const validators = new Set([
   'options',
   'multivalued',
   'uri',
+  'iso-date',
   'local-date',
+  'not-blank',
+  'not-empty',
   'username-prohibited-characters',
   'up-username-not-idn-homograph',
   'person-name-prohibited-characters',
@@ -264,7 +269,7 @@ export function profileMetadata(
         readOnly:
           readOnly ||
           !!(directory?.readOnly && directory.mapped.has(name)) ||
-          (email && (updateEmail || realm.registrationEmailAsUsername || realm.verifyEmail)),
+          (email && (updateEmail || realm.registrationEmailAsUsername)),
         annotations: email
           ? { ...annotations, ...(updateEmail ? { 'kc.required.action.supported': true } : {}) }
           : annotations,
@@ -329,8 +334,14 @@ export class ProfileError extends Error {
   constructor(
     readonly errors: Problem[],
     readonly account: boolean,
+    readonly status = 400,
   ) {
     super(errors[0]!.errorMessage);
+    if (account)
+      this.errors = errors.map((e) => ({
+        ...e,
+        params: e.params.map((p) => (p == null ? null : String(p))),
+      }));
   }
   response() {
     if (!this.account && this.errors.length === 1) return this.errors[0];
@@ -342,38 +353,61 @@ function validate(
   values: string[],
   required: boolean,
   role: Role,
-): Problem | undefined {
+  realm: Realm,
+  profile?: ProfileValues,
+  submitted = values,
+): Problem[] {
   const name = field.name;
-  const error = (errorMessage: string, ...params: unknown[]) => ({
-    field: name,
-    errorMessage,
-    params: [role === 'admin' ? name : field.displayName || name, ...params],
-  });
-  if (!values.length && required) return error('error-user-attribute-required');
+  const issues = new Map<string, Problem>();
+  const error = (errorMessage: string, ...params: unknown[]) => {
+    if (!issues.has(errorMessage))
+      issues.set(errorMessage, {
+        field: name,
+        errorMessage,
+        params: [role === 'admin' ? name : field.displayName || name, ...params],
+      });
+  };
+  if (!values.some((v) => v.trim()) && required) error('error-user-attribute-required');
   const rules = field.validations ?? {};
+  if (rules['not-empty'] && !submitted.length) error('error-empty', '[]');
+  if (rules['not-blank']) {
+    const blank = submitted.find((v) => /^[\x00-\x20]*$/.test(v));
+    if (blank !== undefined || !submitted.length) error('error-invalid-blank', blank ?? '[]');
+  }
   const min = Number(rules.multivalued?.min ?? 0),
     max = field.multivalued ? Number(rules.multivalued?.max ?? Infinity) : 1;
-  if (values.length > max || values.length < min) return error('error-invalid-multivalued-size', min, max);
+  if (values.length > max || values.length < min)
+    error('error-invalid-multivalued-size', min, Number.isFinite(max) ? max : null);
   for (const value of values) {
-    if (value.includes('\0') || value.length > 65535) return error('error-invalid-value');
+    if (value.includes('\0') || value.length > 65535) {
+      error('error-invalid-value');
+      break;
+    }
     for (const [type, v] of Object.entries(rules)) {
       const low = Number(v.min ?? -Infinity),
         high = Number(v.max ?? Infinity);
       switch (type) {
-        case 'length':
-          if (value.length < low || value.length > high)
-            return error('error-invalid-length', v.min ?? 0, v.max ?? null);
+        case 'length': {
+          const size =
+            v['trim-disabled'] === true || v['trim-disabled'] === 'true' ? value.length : value.trim().length;
+          if (size < low || size > high)
+            error(
+              v.max == null
+                ? 'error-invalid-length-too-short'
+                : v.min == null
+                  ? 'error-invalid-length-too-long'
+                  : 'error-invalid-length',
+              v.min ?? null,
+              v.max ?? null,
+            );
           break;
+        }
         case 'email':
-          if (
-            !validMailbox(value) ||
-            !/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(value) ||
-            !domainToASCII(value.split('@')[1]!)
-          )
-            return error('error-invalid-email', value);
+          if (!validMailbox(value) || !domainToASCII(value.split('@')[1]!))
+            error('error-invalid-email', value);
           break;
         case 'options':
-          if (!(v.options as string[]).includes(value)) return error('error-invalid-value');
+          if (!(v.options as string[]).includes(value)) error('error-invalid-value');
           break;
         case 'integer':
         case 'double': {
@@ -384,57 +418,80 @@ function validate(
               ? !/^[+-]?\d+$/.test(value) || !Number.isSafeInteger(num)
               : !/^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value))
           )
-            return error('error-invalid-number');
-          if (num < low || num > high) return error('error-number-out-of-range', low, high);
+            error('error-invalid-number');
+          else if (num < low || num > high) {
+            const bound = (n: number) =>
+              !Number.isFinite(n) ? null : type === 'double' && Number.isInteger(n) ? n.toFixed(1) : n;
+            error(
+              v.max == null
+                ? 'error-number-out-of-range-too-small'
+                : v.min == null
+                  ? 'error-number-out-of-range-too-big'
+                  : 'error-number-out-of-range',
+              bound(low),
+              bound(high),
+            );
+          }
           break;
         }
         case 'pattern':
           if (!RE2JS.compile(v.pattern as string).matches(value))
-            return error(
+            error(
               typeof v['error-message'] === 'string' ? v['error-message'] : 'error-pattern-no-match',
               v.pattern,
             );
           break;
         case 'uri':
-          if (!URL.canParse(value)) return error('error-invalid-uri');
+          if (!URL.canParse(value)) error('error-invalid-uri');
+          break;
+        case 'iso-date':
+          if (!isoDate(value)) error('error-invalid-date', value);
           break;
         case 'local-date':
-          if (
-            !/^\d{4}-\d\d-\d\d$/.test(value) ||
-            !Number.isFinite(Date.parse(value)) ||
-            new Date(value).toISOString().slice(0, 10) !== value
-          )
-            return error('error-invalid-date');
+          if (!localDate(value, selectLocale(realm, profile?.attributes.locale?.[0])))
+            error('error-invalid-date');
           break;
         case 'username-prohibited-characters':
           if (/[<>&"'\s$%!#?§,;:*~\/\\|^=\[\]{}()`\p{Cc}]/u.test(value))
-            return error('error-username-invalid-character');
+            error('error-username-invalid-character');
           break;
         case 'person-name-prohibited-characters':
           if (/[<>&"$%!#?§;*~\/\\|^=\[\]{}()\p{Cc}]/u.test(value))
-            return error('error-person-name-invalid-character');
+            error('error-person-name-invalid-character');
           break;
         case 'up-username-not-idn-homograph':
           if (!/^[\p{Script=Latin}\p{Script=Common}]+$/u.test(value))
-            return error('error-username-invalid-character');
+            error('error-username-invalid-character');
           break;
       }
     }
   }
+  return [...issues.values()];
 }
 
 export function needsProfile(realm: Realm, user: User, scope: string) {
   return (
     !user.serviceAccountClientId &&
     profileFields(realm, 'user', scope).some(
-      (f) => !f.readOnly && validate(f, valuesOf(user, f.name), f.required, 'user'),
+      (f) => !f.readOnly && validate(f, valuesOf(user, f.name), f.required, 'user', realm, user).length > 0,
     )
   );
 }
 
-function normalize(input: unknown) {
+function submittedValues(input: unknown) {
   if (input == null) return [];
-  return (typeof input === 'string' ? [input] : strings(input)).map((s) => s.trim()).filter(Boolean);
+  return typeof input === 'string' ? [input] : strings(input);
+}
+function normalize(input: unknown, preserve = false) {
+  const values = submittedValues(input);
+  return preserve ? values.filter(Boolean) : values.map((s) => s.trim()).filter(Boolean);
+}
+
+export function sameProfileValues(a: string[], b: string[]) {
+  if (a.length !== b.length) return false;
+  if (a.length < 2) return a[0] === b[0];
+  const other = [...b].sort();
+  return [...a].sort().every((v, i) => v === other[i]);
 }
 
 export function profileInput(
@@ -444,11 +501,13 @@ export function profileInput(
   existing?: ProfileValues,
   scope = '',
   mode: 'patch' | 'replace' | 'replace-attributes' | 'form' | 'review' = 'patch',
+  emailAction = false,
 ) {
   const fields =
     mode === 'form' || mode === 'review'
       ? profileFields(realm, role, scope, !!existing && mode !== 'review')
       : apiFields(realm, role, scope, !!existing);
+  const account = role === 'user' && mode === 'replace';
   const hasLocale = builtInLocale(realm);
   const known = new Map(realm.profile.attributes.map((f) => [f.name, f]));
   // Mapped fields are available to account forms through explicit profile permissions.
@@ -476,7 +535,7 @@ export function profileInput(
       continue;
     }
     if (!mayEdit || mapped?.has(key) || (role === 'user' && consentRecord(key))) continue;
-    const values = normalize(raw);
+    const values = normalize(raw, account).filter((v) => v.trim());
     if (values.length) stored[key] = values;
     else delete stored[key];
   }
@@ -489,21 +548,42 @@ export function profileInput(
     const keepProperty =
       (mode === 'replace-attributes' && isProperty(key)) || (key === 'locale' && hasLocale);
     const reset = mode !== 'patch' && key !== 'username' && !f.readOnly && !keepProperty;
-    const values = provided ? normalize(source[key]) : reset ? [] : before;
-    if (f.readOnly) {
-      if (provided && JSON.stringify(values) !== JSON.stringify(before))
+    const values = provided ? normalize(source[key], account) : reset ? [] : before;
+    if (account && source[key] === '' && (key === 'username' || (key === 'email' && f.required)))
+      problems.push({
+        field: key,
+        errorMessage: key === 'email' ? 'missingEmailMessage' : 'missingUsernameMessage',
+        params: [f.displayName || key],
+      });
+    if (f.readOnly || (account && key === 'email' && (emailAction || realm.registrationEmailAsUsername))) {
+      if (provided && !sameProfileValues(values, before)) {
+        if (account && key === 'username' && values.length && !realm.editUsernameAllowed)
+          problems.push({
+            field: key,
+            errorMessage: 'readOnlyUsernameMessage',
+            params: [f.displayName || key],
+          });
         problems.push({
           field: key,
           errorMessage: 'error-user-attribute-read-only',
           params: [role === 'admin' ? key : f.displayName || key],
         });
+      }
       continue;
     }
-    const problem = validate(f, values, f.required, role);
-    if (problem) problems.push(problem);
+    // Collection validators distinguish an absent attribute from a submitted empty string.
+    const raw =
+      provided && (f.validations?.['not-blank'] || f.validations?.['not-empty'])
+        ? submittedValues(source[key])
+        : values;
+    const issues = validate(f, values, f.required, role, realm, existing, raw);
+    if (account) problems.push(...issues);
+    else if (issues[0]) problems.push(issues[0]);
     if (!provided && !reset) continue;
-    if (isProperty(key)) result[key] = values[0] ?? '';
-    else if (values.length) stored[key] = values;
+    const nonempty = values.filter((v) => v.trim());
+    const next = account && sameProfileValues(before, nonempty) ? before : nonempty;
+    if (isProperty(key)) result[key] = next[0] ?? '';
+    else if (next.length) stored[key] = next;
     else delete stored[key];
   }
   if (problems.length) throw new ProfileError(problems, role === 'user');
@@ -515,7 +595,8 @@ export function needsBrokerReview(realm: Realm, profile: ProfileValues, scope: s
   return (
     ((realm.verifyEmail || realm.registrationEmailAsUsername) && !profile.email) ||
     profileFields(realm, 'user', scope, false).some(
-      (f) => !f.readOnly && validate(f, valuesOf(profile, f.name), f.required, 'user'),
+      (f) =>
+        !f.readOnly && validate(f, valuesOf(profile, f.name), f.required, 'user', realm, profile).length > 0,
     )
   );
 }

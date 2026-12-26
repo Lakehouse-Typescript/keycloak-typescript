@@ -18,7 +18,7 @@ function input(req: FastifyRequest) {
     fail(400, 'Invalid YAML workflow');
   }
 }
-async function save(dir: Directory, body: unknown, issuer: string, prior?: Workflow) {
+export async function saveWorkflow(dir: Directory, body: unknown, issuer: string, prior?: Workflow) {
   const w = definition(body, prior?.id);
   const name_key = digest(w.name);
   if (await definitions(dir).where({ name_key }).whereNot({ id: w.id }).first())
@@ -71,7 +71,7 @@ export async function workflowRoutes(
       ? reply.type('application/yaml; charset=utf-8').send(stringify(data))
       : data;
   if (!id) {
-    if (method === 'POST') return created(reply, url, (await save(dir, input(req), issuer)).id);
+    if (method === 'POST') return created(reply, url, (await saveWorkflow(dir, input(req), issuer)).id);
     if (method !== 'GET') fail(405, 'Method not allowed');
     const rows: Workflow[] = (await definitions(dir).select('data')).map(model);
     const search = q.search ?? '';
@@ -101,7 +101,7 @@ export async function workflowRoutes(
         q.includeId === 'false' ? { ...w, id: undefined, steps: w.steps.map(({ id, ...s }) => s) } : w,
       );
     if (method === 'DELETE') await definitions(dir).where({ id }).delete();
-    else if (method === 'PUT') await save(dir, input(req), issuer, w);
+    else if (method === 'PUT') await saveWorkflow(dir, input(req), issuer, w);
     else fail(405, 'Method not allowed');
     return noContent(reply);
   }

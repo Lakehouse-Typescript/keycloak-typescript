@@ -18,8 +18,7 @@ export const lightweightClient = (client: Client) =>
 export const lightweightToken = (id: unknown) =>
   typeof id === 'string' && /^(?:on|of|tr)lt[a-z]{2}:/.test(id);
 export const assertionToken = (id: unknown) => typeof id === 'string' && /^tr(?:lt|rt)ag:/.test(id);
-export const transientToken = (id: unknown) =>
-  assertionToken(id) || (typeof id === 'string' && /^trlt[a-z]{2}:/.test(id));
+export const transientToken = (id: unknown) => typeof id === 'string' && /^tr(?:lt|rt)[a-z]{2}:/.test(id);
 
 // Keep the downscoping decision with this individual signed token across policy edits.
 export const downscopedToken = (id: unknown) =>

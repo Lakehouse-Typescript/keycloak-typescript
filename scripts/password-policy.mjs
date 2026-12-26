@@ -1,3 +1,5 @@
+import { passwordLists, listContract } from '../test/password-list-contract.mjs';
+import { hashContract } from '../test/password-hash-contract.mjs';
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -23,6 +25,7 @@ if (
 )
   throw Error('Use a dedicated test database');
 const realm = 'password-policy-' + randomUUID();
+const lists = REFERENCE_URL ? undefined : await passwordLists();
 const callback = createServer((_, res) => res.end('Signed in'));
 let browser,
   server,
@@ -40,6 +43,7 @@ try {
   } else {
     server = await createKeycloakServer({
       port: 0,
+      passwordBlacklist: { directory: lists.directory },
       bootstrapAdmin,
       ...(type ? { storage: { type, url } } : {}),
     });
@@ -205,12 +209,18 @@ try {
   console.log(
     'Disabling retention clears history on the next change and zero values check the current password',
   );
+  await hashContract({ admin, id, policy, reset, grant, list: metadata });
+  console.log('Verified all four password providers, mixed history and policy changes at sign-in');
+  await listContract(admin, realm, id, !!lists || !!process.env.TEST_PASSWORD_LISTS);
+  console.log('Password patterns and configured denylist checks passed');
 } catch (error) {
   console.error(
     error.name,
     error.code,
     error.message.split('\n')[0],
-    error.stack?.split('\n').find((l) => l.includes('password-policy.mjs')),
+    error.stack
+      ?.split('\n')
+      .find((l) => l.includes('password-policy.mjs') || l.includes('password-hash-contract.mjs')),
   );
   process.exitCode = 1;
 } finally {
@@ -220,5 +230,6 @@ try {
     if (created) await admin.realms.del({ realm });
   } finally {
     await server?.close();
+    await lists?.close();
   }
 }

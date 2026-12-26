@@ -1,5 +1,5 @@
 import { formats } from './saml-xml.js';
-import { addressFields, builtinMappers, samlDefaults } from './builtin-mappers.js';
+import { addressFields, builtinMappers, noteTemplates, samlDefaults } from './builtin-mappers.js';
 import { builtIns } from './scopes.js';
 
 function field(name: string, label: string, type = 'String', defaultValue?: string, options?: string[]) {
@@ -34,6 +34,18 @@ function oidc(type: string, name: string, properties: ReturnType<typeof field>[]
   }
   return { id: 'oidc-' + type + '-mapper', category: 'Token mapper', name, priority, properties: fields };
 }
+export const parameterMappers = [
+  oidc('parameterized-scope', 'Parameterized Scope Parameter', [claim, json, id, access]),
+  oidc('parameterized-scope-user-property', 'Parameterized Scope User Property', [
+    attribute,
+    claim,
+    json,
+    id,
+    access,
+  ]),
+  oidc('parameterized-scope-audience', 'Parameterized Scope Audience', [id, access]),
+  oidc('parameterized-scope-client-sub', 'Parameterized Scope Client Sub', [id, access]),
+];
 const attributeStatement = 'AttributeStatement Mapper';
 function saml(
   type: string,
@@ -224,9 +236,10 @@ function x500(key: string, friendly: string, oid: string) {
   };
 }
 export const builtinProtocolMappers = {
-  'openid-connect': [...builtIns, 'phone', 'address'].flatMap((name) =>
-    builtinMappers(name).map((m) => ({ ...m, protocol: 'openid-connect', consentRequired: false })),
-  ),
+  'openid-connect': [
+    ...[...builtIns, 'phone', 'address', 'microprofile-jwt'].flatMap((name) => builtinMappers(name)),
+    ...noteTemplates,
+  ].map((m) => ({ ...m, protocol: 'openid-connect', consentRequired: false })),
   saml: [
     ...samlDefaults.map((s) => s.mapper),
     x500('email', 'email', '1.2.840.113549.1.9.1'),

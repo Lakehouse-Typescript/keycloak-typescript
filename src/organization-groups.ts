@@ -48,7 +48,7 @@ export async function removeOrganizationGroups(dir: Directory, container: string
   for (const child of await dir.list(kind, container)) await removeOrganizationGroups(dir, child.id);
   await dir.table(kind).where({ container }).del();
 }
-async function save(
+export async function saveOrganizationGroup(
   dir: Directory,
   org: string,
   body: Data,
@@ -74,7 +74,8 @@ async function save(
       .where({ id: group.id })
       .update({ container, name, data: JSON.stringify(group) });
     if (previous.path !== group.path) {
-      for (const child of await dir.list(kind, group.id)) await save(dir, org, {}, group, child);
+      for (const child of await dir.list(kind, group.id))
+        await saveOrganizationGroup(dir, org, {}, group, child);
     }
   } else await dir.save(kind, group, name, container);
   return group;
@@ -146,7 +147,7 @@ export async function groupRoutes(
     if (post) {
       const body = object(req.body);
       const existing = body.id ? await lookup(dir, org.id, string(body.id, 'group ID')) : undefined;
-      const record = await save(dir, org.id, body, group, existing);
+      const record = await saveOrganizationGroup(dir, org.id, body, group, existing);
       if (existing) return noContent(reply);
       const root = group ? url.slice(0, url.lastIndexOf('/' + group.id + '/children')) : url;
       reply.code(201).header('Location', root + '/' + record.id);
@@ -158,7 +159,7 @@ export async function groupRoutes(
     if (get) return groupRepresentation(dir, group, false, count);
     if (put) {
       const parent = group.parentId ? await lookup(dir, org.id, group.parentId) : undefined;
-      await save(dir, org.id, object(req.body), parent, group);
+      await saveOrganizationGroup(dir, org.id, object(req.body), parent, group);
       return noContent(reply);
     }
     if (del) {

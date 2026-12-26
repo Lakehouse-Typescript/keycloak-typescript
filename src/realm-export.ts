@@ -1,3 +1,4 @@
+import { workflowProvider, workflowComponent } from './workflows/transfer.js';
 import { exportLdap } from './ldap-config.js';
 import { definitions, model } from './workflows/state.js';
 import { registrationPolicies, registrationPolicyType } from './registration-policy.js';
@@ -21,7 +22,7 @@ export async function findGroup(dir: Directory, path: string) {
   return found(group, 'Group');
 }
 
-function byContainer(roles: Role[], names: Map<string, string>) {
+export function byContainer(roles: Role[], names: Map<string, string>) {
   const realm: string[] = [],
     client: Record<string, string[]> = Object.create(null);
   for (const role of roles) {
@@ -31,7 +32,8 @@ function byContainer(roles: Role[], names: Map<string, string>) {
   return { realm, client };
 }
 
-function masked(data: Record<string, string>) {
+function masked(data: Record<string, string>, offline: boolean) {
+  if (offline) return { ...data };
   return Object.fromEntries(
     Object.entries(data).map(([key, value]) => [
       key,
@@ -43,11 +45,11 @@ function masked(data: Record<string, string>) {
     ]),
   );
 }
-async function clientData(dir: Directory, c: Client) {
+async function clientData(dir: Directory, c: Client, offline: boolean) {
   const client = {
     ...c,
-    attributes: masked(c.attributes),
-    protocolMappers: c.protocolMappers.map((m) => ({ ...m, config: masked(m.config) })),
+    attributes: masked(c.attributes, offline),
+    protocolMappers: c.protocolMappers.map((m) => ({ ...m, config: masked(m.config, offline) })),
   };
   // The allowed authentication method is part of the client's contract across realms.
   const method = 'client.secret.authentication.allowed.method';
@@ -58,14 +60,16 @@ async function clientData(dir: Directory, c: Client) {
     !c.publicClient &&
     !c.bearerOnly &&
     c.clientAuthenticatorType !== 'federated-jwt'
-      ? '**********'
+      ? offline
+        ? ((await dir.secret(c)) ?? undefined)
+        : '**********'
       : undefined;
   const authorizationSettings = c.authorizationServicesEnabled
     ? await exportSettings(dir, await readServer(dir, c))
     : undefined;
   return { ...client, secret, authorizationSettings };
 }
-async function providerData(dir: Directory) {
+async function providerData(dir: Directory, offline: boolean) {
   const providers: Provider[] = (
     await dir.db('identity_providers').where({ realm: dir.realm.id }).orderBy('alias').select('data')
   ).map((r) => JSON.parse(r.data));
@@ -75,14 +79,14 @@ async function providerData(dir: Directory) {
     .orderBy('name')
     .select('data');
   return {
-    identityProviders: providers.map((p) => ({ ...p, config: masked(p.config) })),
+    identityProviders: providers.map((p) => ({ ...p, config: masked(p.config, offline) })),
     identityProviderMappers: mappers.map((row) => {
       const m = JSON.parse(row.data);
-      return { ...m, config: masked(m.config) };
+      return { ...m, config: masked(m.config, offline) };
     }),
   };
 }
-async function authenticationData(dir: Directory) {
+async function authenticationData(dir: Directory, offline: boolean) {
   const state = await authentication(dir.db, dir.realm.id);
   const names = new Map(state.configs.map((c) => [c.id, c.alias]));
   return {
@@ -100,16 +104,21 @@ async function authenticationData(dir: Directory) {
       })),
     })),
     authenticatorConfig: state.configs.map((c) => {
-      const config = masked(c.config);
+      const config = masked(c.config, offline);
       const key = 'require.password.update.after.registration';
       if (c.config[key] === 'true' || c.config[key] === 'false') config[key] = c.config[key];
       return { ...c, config };
     }),
-    requiredActions: state.actions.map((a) => ({ ...a, config: masked(a.config) })),
+    requiredActions: state.actions.map((a) => ({ ...a, config: masked(a.config, offline) })),
   };
 }
 
-export async function exportRealm(dir: Directory, includeClients: boolean, includeGroups: boolean) {
+export async function exportRealm(
+  dir: Directory,
+  includeClients: boolean,
+  includeGroups: boolean,
+  offline = false,
+) {
   const clients = await dir.list('client'),
     names = new Map(clients.map((c) => [c.id, c.clientId]));
   const roles = await dir.list('role'),
@@ -155,27 +164,14 @@ export async function exportRealm(dir: Directory, includeClients: boolean, inclu
   const workflows = (await definitions(dir).select('data')).map(model);
   const output: Data = {
     ...publicRealm(dir.realm),
-    ...(await providerData(dir)),
-    ...(await authenticationData(dir)),
+    ...(offline ? { smtpServer: dir.realm.smtpServer } : {}),
+    ...(await providerData(dir, offline)),
+    ...(await authenticationData(dir, offline)),
     localizationTexts,
     components: {
-      ...(await exportLdap(dir)),
+      ...(await exportLdap(dir, offline)),
       ...(workflows.length
-        ? {
-            'org.keycloak.models.workflow.WorkflowProvider': workflows.map(({ id, steps }) => ({
-              id,
-              providerId: 'default',
-              config: {},
-              subComponents: {
-                'org.keycloak.models.workflow.WorkflowStepProvider': steps.map(({ id, uses }) => ({
-                  id,
-                  providerId: uses,
-                  config: {},
-                  subComponents: {},
-                })),
-              },
-            })),
-          }
+        ? { [workflowProvider]: workflows.map((w) => workflowComponent(w, offline)) }
         : {}),
       [registrationPolicyType]: (await registrationPolicies(dir)).map(
         ({ id, name, providerId, subType, config }) => ({ id, name, providerId, subType, config }),
@@ -195,8 +191,8 @@ export async function exportRealm(dir: Directory, includeClients: boolean, inclu
     },
     clientScopes: scopes.map((s) => ({
       ...s,
-      attributes: masked(s.attributes),
-      protocolMappers: s.protocolMappers.map((m) => ({ ...m, config: masked(m.config) })),
+      attributes: masked(s.attributes, offline),
+      protocolMappers: s.protocolMappers.map((m) => ({ ...m, config: masked(m.config, offline) })),
     })),
     defaultDefaultClientScopes: (await dir.assigned('scope', 'default')).map((s) => s.name),
     defaultOptionalClientScopes: (await dir.assigned('scope', 'optional')).map((s) => s.name),
@@ -204,7 +200,7 @@ export async function exportRealm(dir: Directory, includeClients: boolean, inclu
   };
   if (includeClients) {
     const reps = [];
-    for (const client of clients) reps.push(await clientData(dir, client));
+    for (const client of clients) reps.push(await clientData(dir, client, offline));
     output.clients = reps;
     output.clientScopeMappings = clientScopeMappings;
   }

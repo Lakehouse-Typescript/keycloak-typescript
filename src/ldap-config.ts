@@ -701,7 +701,7 @@ export async function saveProvider(
       .where({ id: p.id, realm: dir.realm.id })
       .update(mode === 'replace' ? { ...data, last_sync: null } : data);
 }
-export async function exportLdap(dir: Directory) {
+export async function exportLdap(dir: Directory, offline = false) {
   const list = await providers(dir);
   return list.length
     ? {
@@ -709,7 +709,7 @@ export async function exportLdap(dir: Directory) {
           id: p.id,
           name: p.name,
           providerId: 'ldap',
-          config: publicProvider(p).config,
+          config: offline ? p.config : publicProvider(p).config,
           subComponents: {
             [mapperType]: p.mappers.map(({ id, name, providerId, config }) => ({
               id,

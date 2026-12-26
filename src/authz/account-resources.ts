@@ -101,6 +101,7 @@ export async function accountResources(
   req: FastifyRequest,
   reply: FastifyReply,
   path: string,
+  version?: string,
 ) {
   const { dir } = tokens;
   if (!dir.realm.userManagedAccessAllowed) fail(403, 'User-managed access not enabled');
@@ -177,6 +178,7 @@ export async function accountResources(
       '<' +
         tokens.issuer +
         '/account/' +
+        (version ? version + '/' : '') +
         path +
         '?first=' +
         offset +

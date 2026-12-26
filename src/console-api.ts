@@ -1,3 +1,7 @@
+import { vcEnabled, vcBuiltins, vcMapperTypes } from './vc-config.js';
+import { passwordProviders } from './password-hash.js';
+import { adminV2Enabled } from './admin-v2.js';
+import { parameterTypes, parametersEnabled } from './parameterized-scopes.js';
 import { authorizedRoles } from './oidc-claims.js';
 import { archiveFormats } from './java-keystore.js';
 import {
@@ -13,7 +17,7 @@ import { version } from './version.js';
 import { policyComponents } from './client-policies.js';
 import { registrationProviders } from './client-registration.js';
 import { registrationPolicyType } from './registration-policy.js';
-import { mapperTypes, builtinProtocolMappers } from './mapper-metadata.js';
+import { mapperTypes, builtinProtocolMappers, parameterMappers } from './mapper-metadata.js';
 import { keyTypes, providerType, signatureAlgorithms } from './realm-keys.js';
 import { factories } from './providers.js';
 import { passwordPolicies } from './password-policy.js';
@@ -32,6 +36,9 @@ function serverInfo(
   federated: boolean,
   kubernetes: boolean,
   docker: boolean,
+  vc: boolean,
+  parameters: boolean,
+  v2: boolean,
   supportedKeystoreTypes: string[],
 ) {
   const memory = process.memoryUsage();
@@ -50,6 +57,13 @@ function serverInfo(
     'PASSKEYS',
     'TOKEN_EXCHANGE_STANDARD',
   ].map((name) => ({ name, label: name, type: 'DEFAULT', enabled: true, dependencies: [] }));
+  features.push({
+    name: 'OID4VC_VCI',
+    label: 'Support for the OID4VCI protocol as part of OID4VC.',
+    type: 'PREVIEW',
+    enabled: vc,
+    dependencies: [],
+  });
   features.push({
     name: 'DOCKER',
     label: 'Docker Registry protocol',
@@ -85,6 +99,13 @@ function serverInfo(
     dependencies: [],
     enabled: clientTypes,
   });
+  features.push({
+    name: 'PARAMETERIZED_SCOPES',
+    label: 'Parameterized OAuth 2.0 client scopes',
+    type: 'PREVIEW',
+    dependencies: [],
+    enabled: parameters,
+  });
   return {
     cryptoInfo: {
       cryptoProvider: 'Node.js',
@@ -105,6 +126,13 @@ function serverInfo(
     profileInfo: { name: 'community', disabledFeatures: [], previewFeatures: [], experimentalFeatures: [] },
     features: [
       ...features,
+      {
+        name: 'ADMIN_FINE_GRAINED_AUTHZ_V2',
+        label: 'Fine-Grained Admin Permissions version 2',
+        type: 'DEFAULT',
+        dependencies: ['AUTHORIZATION'],
+        enabled: v2,
+      },
       {
         name: 'ADMIN_FINE_GRAINED_AUTHZ',
         label: 'Fine-Grained Admin Permissions',
@@ -128,13 +156,31 @@ function serverInfo(
       .filter((f) => jwtAuthorizationGrant || f.id !== 'jwt-authorization-grant')
       .map((factory) => ({ ...factory, groupName: 'User-defined' })),
     providers: {
+      'password-hashing': { internal: true, providers: passwordProviders },
+      hash: {
+        internal: true,
+        providers: Object.fromEntries(
+          ['SHA-256', 'SHA-384', 'SHA-512', 'SHAKE256'].map((name) => [name, { order: 0 }]),
+        ),
+      },
       'client-registration-policy': { providers: Object.fromEntries(registration.map((r) => [r.id, {}])) },
       'login-protocol': {
-        providers: { 'openid-connect': {}, saml: {}, ...(docker ? { [dockerProtocol]: {} } : {}) },
+        providers: {
+          'openid-connect': {},
+          saml: {},
+          ...(vc ? { oid4vc: { order: 80 } } : {}),
+          ...(docker ? { [dockerProtocol]: {} } : {}),
+        },
       },
     },
-    protocolMapperTypes: { ...mapperTypes, ...(docker ? { [dockerProtocol]: [dockerMetadata] } : {}) },
+    protocolMapperTypes: {
+      ...(vc ? { oid4vc: vcMapperTypes } : {}),
+      ...mapperTypes,
+      ...(parameters ? { 'openid-connect': [...mapperTypes['openid-connect'], ...parameterMappers] } : {}),
+      ...(docker ? { [dockerProtocol]: [dockerMetadata] } : {}),
+    },
     builtinProtocolMappers: {
+      ...(vc ? { oid4vc: vcBuiltins } : {}),
       ...builtinProtocolMappers,
       ...(docker ? { [dockerProtocol]: [dockerBuiltin] } : {}),
     },
@@ -152,7 +198,7 @@ function serverInfo(
     },
     passwordPolicies,
     enums: {},
-    parameterizedScopeTypes: [],
+    parameterizedScopeTypes: parameters ? parameterTypes : [],
   };
 }
 export function consoleApi(
@@ -175,6 +221,9 @@ export function consoleApi(
       federation(db).federated,
       federation(db).kubernetes,
       !!dockerSettings(db),
+      vcEnabled(db),
+      parametersEnabled(db),
+      adminV2Enabled(db),
       archiveFormats(db),
     );
   });

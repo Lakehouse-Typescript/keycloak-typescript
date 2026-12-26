@@ -1,3 +1,15 @@
+import { enableVerifiableCredentials } from './vc-config.js';
+import { configurePasswordLists, type PasswordBlacklistOptions } from './password-denylist.js';
+import { resolve } from 'node:path';
+import {
+  readRealms,
+  writeRealms,
+  type RealmExport,
+  type RealmImport,
+  type RealmLocation,
+} from './realm-files.js';
+import { enableAdminV2 } from './admin-v2.js';
+import { enableParameters } from './parameterized-scopes.js';
 import { configureKeyStores, type JavaKeyStores } from './java-keystore.js';
 export type { JavaKeyStores } from './java-keystore.js';
 import { enableDocker } from './docker-config.js';
@@ -28,13 +40,13 @@ import { approvedOrigins } from './provider-url.js';
 import type { EmailSender } from './mail.js';
 export type { EmailMessage, EmailSender } from './mail.js';
 import { purgeEvents } from './events.js';
-import { passwordHash } from './credentials.js';
+import { passwordHash } from './password-hash.js';
 import { consoleApi } from './console-api.js';
 import { registerConsoles } from './consoles.js';
 import Fastify, { type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
 import formbody from '@fastify/formbody';
-import { connect, duplicate, type Storage } from './database.js';
+import { connect, duplicate, type Storage, type DB } from './database.js';
 import { createRealm, Directory, realmByName } from './model.js';
 import { fail, found, HttpError, now, random } from './http.js';
 import { Tokens } from './tokens.js';
@@ -44,11 +56,24 @@ import { admin } from './admin.js';
 
 export type { Storage } from './database.js';
 export type { Client, User, Role, Group } from './model.js';
+export type { PasswordBlacklistOptions } from './password-denylist.js';
 export interface ServerOptions {
+  passwordBlacklist?: PasswordBlacklistOptions;
   javaKeyStores?: JavaKeyStores;
   dockerDefaultAllowAll?: boolean;
+  adminFineGrainedAuthz?: boolean;
   features?: readonly (
-    'docker' | 'docker:v1' | 'client-types' | 'client-types:v1' | 'admin-fine-grained-authz:v1'
+    | 'parameterized-scopes'
+    | 'parameterized-scopes:v1'
+    | 'docker'
+    | 'docker:v1'
+    | 'oid4vc-vci'
+    | 'oid4vc-vci:v1'
+    | 'client-types'
+    | 'client-types:v1'
+    | 'admin-fine-grained-authz:v1'
+    | 'admin-fine-grained-authz:v2'
+    | 'admin-fine-grained-authz'
   )[];
   workflowIntervalMs?: number;
   ldapSyncIntervalMs?: number;
@@ -67,6 +92,7 @@ export interface ServerOptions {
   smtpTokenOrigins?: readonly string[];
   smtpTlsCa?: readonly (string | Buffer)[];
   storage?: Storage;
+  importRealm?: RealmLocation;
   consoleDirectory?: string;
   bootstrapAdmin?: { username: string; password: string };
   hostname?: string;
@@ -81,9 +107,23 @@ export interface ServerOptions {
   oidc?: OidcOptions;
   onError?: (error: unknown) => void;
 }
+function hostnameUrl(value?: string) {
+  const hostname = value ? new URL(value) : undefined;
+  if (
+    hostname &&
+    (hostname.pathname !== '/' ||
+      hostname.username ||
+      hostname.password ||
+      hostname.search ||
+      hostname.hash ||
+      (hostname.protocol !== 'https:' &&
+        !(hostname.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(hostname.hostname))))
+  )
+    throw Error('Use an HTTPS origin or a loopback HTTP origin');
+  return hostname;
+}
 export async function createKeycloakServer(options: ServerOptions = {}) {
-  const fineGrained = options.features?.includes('admin-fine-grained-authz:v1') ?? false;
-  const clientTypes = options.features?.some((f) => f === 'client-types' || f === 'client-types:v1') ?? false;
+  const { fineGrained, clientTypes } = realmFeatures(options);
   const syncInterval = options.ldapSyncIntervalMs ?? 5000;
   if (!Number.isSafeInteger(syncInterval) || syncInterval < 0 || syncInterval > 2147483647)
     throw Error('Invalid LDAP sync interval');
@@ -120,18 +160,7 @@ export async function createKeycloakServer(options: ServerOptions = {}) {
   const host = options.host ?? '127.0.0.1',
     port = options.port ?? (options.https ? 8443 : 8080);
   const local = ['127.0.0.1', 'localhost', '::1'].includes(host);
-  const hostname = options.hostname ? new URL(options.hostname) : undefined;
-  if (
-    hostname &&
-    (hostname.pathname !== '/' ||
-      hostname.username ||
-      hostname.password ||
-      hostname.search ||
-      hostname.hash ||
-      (hostname.protocol !== 'https:' &&
-        !(hostname.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(hostname.hostname))))
-  )
-    throw Error('Use an HTTPS origin or a loopback HTTP origin');
+  const hostname = hostnameUrl(options.hostname);
   if (!local && hostname?.protocol !== 'https:')
     throw Error('Set an HTTPS hostname for a non-loopback listener');
   if (options.https && hostname?.protocol === 'http:')
@@ -153,13 +182,19 @@ export async function createKeycloakServer(options: ServerOptions = {}) {
   );
   // Top-level transactions inherit the LDAP connection settings.
   db.userParams.ldap = ldap;
-  enableFederation(db, options.oidc, clusters);
-  if (options.features?.some((f) => f === 'docker' || f === 'docker:v1'))
-    enableDocker(db, options.dockerDefaultAllowAll === true);
+  configureFeatures(db, options, fineGrained, clusters);
   let base = hostname?.origin ?? '';
   try {
+    configurePasswordLists(db, options.passwordBlacklist);
     await configureKeyStores(db, options.javaKeyStores ?? {});
     const monitor = management(app, db, host, options.https, options.management);
+    if (options.importRealm)
+      await readRealms(
+        db,
+        options.importRealm,
+        { typesEnabled: clientTypes, fineGrained, sectorOrigins, hostname: hostname?.origin },
+        true,
+      );
     if (!(await realmByName(db, 'master'))) {
       const credentials = options.bootstrapAdmin;
       if (!credentials?.username || !credentials.password)
@@ -304,7 +339,7 @@ export async function createKeycloakServer(options: ServerOptions = {}) {
       if (error instanceof NonceChallenge) return error.respond(db, _req, reply);
       if (error instanceof ClientTypeError)
         return reply.code(400).send({ errorMessage: error.message, params: error.params });
-      if (error instanceof ProfileError) return reply.code(400).send(error.response());
+      if (error instanceof ProfileError) return reply.code(error.status).send(error.response());
       if (error instanceof HttpError) {
         if (error.status === 401)
           reply.header(
@@ -478,5 +513,70 @@ export async function createKeycloakServer(options: ServerOptions = {}) {
   } catch (error) {
     await db.destroy();
     throw error;
+  }
+}
+
+function realmFeatures(options: ServerOptions) {
+  const fineGrained =
+    options.adminFineGrainedAuthz !== false && !!options.features?.includes('admin-fine-grained-authz:v1');
+  if (
+    fineGrained &&
+    options.features?.some((f) => f === 'admin-fine-grained-authz:v2' || f === 'admin-fine-grained-authz')
+  )
+    throw new Error('Select a single admin-fine-grained-authz version');
+  const clientTypes = options.features?.some((f) => f === 'client-types' || f === 'client-types:v1') ?? false;
+
+  return { fineGrained, clientTypes };
+}
+function configureFeatures(
+  db: DB,
+  options: ServerOptions,
+  fineGrained: boolean,
+  clusters: KubernetesMetadata,
+) {
+  if (!fineGrained && options.adminFineGrainedAuthz !== false) enableAdminV2(db);
+  enableFederation(db, options.oidc, clusters);
+  if (options.features?.some((f) => f === 'parameterized-scopes' || f === 'parameterized-scopes:v1'))
+    enableParameters(db);
+  if (options.features?.some((f) => f === 'oid4vc-vci' || f === 'oid4vc-vci:v1'))
+    enableVerifiableCredentials(db);
+  if (options.features?.some((f) => f === 'docker' || f === 'docker:v1'))
+    enableDocker(db, options.dockerDefaultAllowAll === true);
+}
+export type { RealmExport, RealmImport, UserExportStrategy, RealmFileResult } from './realm-files.js';
+export async function migrateRealms(
+  options: ServerOptions & { storage: Storage },
+  command: { action: 'import'; options: RealmImport } | { action: 'export'; options: RealmExport },
+) {
+  const { fineGrained, clientTypes } = realmFeatures(options);
+  const storage = options.storage;
+  if (storage.type === 'sqlite' && storage.filename === ':memory:')
+    throw Error('Offline migration requires persistent storage');
+  if (
+    storage.type === 'sqlite' &&
+    command.action === 'export' &&
+    command.options.file &&
+    resolve(storage.filename) === resolve(command.options.file)
+  )
+    throw Error('Choose an export file separate from the database');
+  const clusters = new KubernetesMetadata(
+    approvedOrigins(options.identityProviderOrigins ?? []),
+    options.kubernetesClusters,
+  );
+  const db = await connect(storage, options.oidc?.clientAuthFederated !== false);
+  try {
+    configurePasswordLists(db, options.passwordBlacklist);
+    db.userParams.ldap = { endpoints: new Set((options.ldapOrigins ?? []).map(ldapEndpoint)) };
+    configureFeatures(db, options, fineGrained, clusters);
+    return command.action === 'export'
+      ? await writeRealms(db, command.options, storage.type === 'sqlite' ? storage.filename : undefined)
+      : await readRealms(db, command.options, {
+          hostname: hostnameUrl(options.hostname)?.origin,
+          typesEnabled: clientTypes,
+          fineGrained,
+          sectorOrigins: approvedOrigins(options.clientSectorOrigins ?? []),
+        });
+  } finally {
+    await db.destroy();
   }
 }

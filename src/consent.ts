@@ -7,6 +7,7 @@ import { userEvent } from './events.js';
 import { fail, found, now, object, params, string } from './http.js';
 import { selectLocale, translations } from './localization.js';
 import type { Client, Directory, User } from './model.js';
+import type { Parameter } from './parameterized-scopes.js';
 import { effective, type ClientScope } from './scopes.js';
 
 interface RecordOfConsent {
@@ -27,6 +28,23 @@ const builtin: Record<string, string> = {
   samlRoleListScopeConsentText: 'My Roles',
 };
 type Permission = Pick<ClientScope, 'id' | 'name' | 'description' | 'protocol' | 'attributes'>;
+// One scope can have several approvals. Keep the backing foreign key and bind each approval to its value.
+function entryKey(id: string, p: Parameter) {
+  return JSON.stringify([id, p]);
+}
+function unpack(key: string): [string, Parameter?] {
+  return key.startsWith('[') ? JSON.parse(key) : [key];
+}
+function grouped(keys: Iterable<string>) {
+  const result = new Map<string, Parameter[]>();
+  for (const key of keys) {
+    const [id, parameter] = unpack(key);
+    const list = result.get(id) ?? [];
+    if (parameter) list.push(parameter);
+    result.set(id, list);
+  }
+  return result;
+}
 function clientPermission(client: Client): Permission {
   return {
     id: client.id,
@@ -65,7 +83,11 @@ async function findRecords(db: DB, userId: string, clientId?: string) {
     groups.set(row.id, { ...row, created: Number(row.created), updated: Number(row.updated), scopes: [] });
   if (groups.size) {
     const links = await db('consent_scopes').whereIn('consent_id', [...groups.keys()]);
-    for (const link of links) groups.get(link.consent_id)!.scopes.push(link.scope_id);
+    for (const link of links) {
+      const keys = groups.get(link.consent_id)!.scopes;
+      if (link.parameters) for (const p of JSON.parse(link.parameters)) keys.push(entryKey(link.scope_id, p));
+      else keys.push(link.scope_id);
+    }
   }
   return [...groups.values()];
 }
@@ -103,10 +125,21 @@ export async function saveConsent(
       await tx('user_consents')
         .where({ id })
         .update({ updated: Math.max(time, previous.updated + 1) });
-    if (removed.length)
-      await tx('consent_scopes').where({ consent_id: id }).whereIn('scope_id', removed).del();
-    if (added.length)
-      await tx('consent_scopes').insert(added.map((scope_id) => ({ consent_id: id, scope_id })));
+    if (removed.length || added.length) {
+      const changed = new Set(grouped([...removed, ...added]).keys());
+      await tx('consent_scopes')
+        .where({ consent_id: id })
+        .whereIn('scope_id', [...changed])
+        .del();
+      const rows = [...grouped(next)]
+        .filter(([scopeId]) => changed.has(scopeId))
+        .map(([scope_id, values]) => ({
+          consent_id: id,
+          scope_id,
+          parameters: values.length ? JSON.stringify(values) : null,
+        }));
+      if (rows.length) await tx('consent_scopes').insert(rows);
+    }
     return { created: !previous, record: (await findRecords(tx, user.id, client.id))[0]! };
   });
 }
@@ -139,7 +172,9 @@ export async function missingConsent(
   active: ClientScope[],
   force = false,
 ) {
-  const displayedScopes: Permission[] = active.filter(displayed);
+  const displayedScopes: Permission[] = active
+    .filter(displayed)
+    .flatMap((s) => (s.parameters ? s.parameters.map((p) => ({ ...s, id: entryKey(s.id, p) })) : [s]));
   if (client.attributes['display.on.consent.screen'] === 'true')
     displayedScopes.push(clientPermission(client));
   const granted = force ? undefined : (await findRecords(dir.db, user.id, client.id))[0];
@@ -158,7 +193,16 @@ export async function consentRequest(
   if (!missing.length) return [];
   const messages = await translations(dir.db, dir.realm, flow.locale ?? selectLocale(dir.realm), true);
   return missing
-    .map((s) => ({ id: s.id, name: s.name, text: describe(s, messages).displayText }))
+    .map((s) => {
+      const [, parameter] = unpack(s.id);
+      const label = describe(s, messages).displayText;
+      const text = parameter
+        ? label.includes('{0}')
+          ? label.replaceAll('{0}', () => parameter.value)
+          : label + ': ' + parameter.value
+        : label;
+      return { id: s.id, name: s.name, text };
+    })
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 export type Approval = Awaited<ReturnType<typeof consentRequest>>;
@@ -168,7 +212,7 @@ export async function adminConsents(dir: Directory, user: User) {
   const grants = new Map(records.map((record) => [record.client_id, record]));
   const clients = new Set([...grants.keys(), ...offline]);
   if (!clients.size) return [];
-  const ids = new Set([...clients, ...records.flatMap((record) => record.scopes)]);
+  const ids = new Set([...clients, ...records.flatMap((record) => [...grouped(record.scopes).keys()])]);
   const rows = await dir
     .db('entities')
     .where({ realm: dir.realm.id })
@@ -184,7 +228,11 @@ export async function adminConsents(dir: Directory, user: User) {
         createdDate: record?.created,
         lastUpdatedDate: record?.updated,
         grantedClientScopes: (record?.scopes ?? [])
-          .map((scope) => names.get(scope))
+          .map((key) => {
+            const [scope, p] = unpack(key);
+            const name = names.get(scope);
+            return p && name ? name + ':' + p.value : name;
+          })
           .filter(Boolean)
           .sort(),
         additionalGrants: offline.has(id) ? [{ client: id, key: 'Offline Token' }] : [],
@@ -198,13 +246,20 @@ function representation(
   messages: Record<string, string>,
   brief = true,
 ) {
-  const granted = new Set(record.scopes);
-  const grantedScopes = [...scopes, clientPermission(client)]
-    .filter((s) => granted.has(s.id))
-    .map((s) => describe(s, messages, brief));
+  const granted = grouped(record.scopes);
+  const grantedScopes = [...scopes, clientPermission(client)].flatMap((s) => {
+    const values = granted.get(s.id);
+    if (!values) return [];
+    const item = describe(s, messages, brief);
+    if (!values.length) return [item];
+    return values.map((p) => {
+      const displayText = item.displayText.replaceAll('{0}', () => p.value);
+      return { ...item, displayText, displayTest: displayText };
+    });
+  });
   return { createdDate: record.created, lastUpdatedDate: record.updated, grantedScopes };
 }
-function effectiveUrl(client: Client) {
+export function effectiveUrl(client: Client) {
   if (!client.baseUrl) return;
   try {
     const url = new URL(client.baseUrl, client.rootUrl || undefined);

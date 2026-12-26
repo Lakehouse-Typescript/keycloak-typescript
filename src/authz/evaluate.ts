@@ -64,24 +64,32 @@ function clock(config: Record<string, string>, date: Date) {
 function required(refs: ReturnType<typeof references>, held: Set<string>) {
   return refs.some((r) => held.has(r.id)) && refs.every((r) => !r.required || held.has(r.id));
 }
-export async function decisions(dir: Directory, server: Server, identity: Identity) {
+export type DecisionIdentity = Omit<Identity, 'client'> & { client: Pick<Client, 'id'> };
+export async function decisions(
+  dir: Directory,
+  server: Server,
+  identity: DecisionIdentity,
+  restrictRoles = false,
+) {
   const { user, client, scope, claims } = identity;
   const roles = new Set(identity.roles ?? []);
-  const clientNames = new Map((await dir.list('client')).map((c) => [c.id, c.clientId]));
-  for (const r of await dir.roles(user.id)) {
-    const name = clientNames.get(r.containerId);
-    const resource = claims.resource_access as Record<string, unknown> | undefined;
-    const access = r.clientRole ? name && resource?.[name] : claims.realm_access;
-    if (
-      !identity.roles &&
-      !(
-        access &&
-        Array.isArray((access as Data).roles) &&
-        ((access as Data).roles as string[]).includes(r.name)
+  if (!restrictRoles) {
+    const clientNames = new Map((await dir.list('client')).map((c) => [c.id, c.clientId]));
+    for (const r of await dir.roles(user.id)) {
+      const name = clientNames.get(r.containerId);
+      const resource = claims.resource_access as Record<string, unknown> | undefined;
+      const access = r.clientRole ? name && resource?.[name] : claims.realm_access;
+      if (
+        !identity.roles &&
+        !(
+          access &&
+          Array.isArray((access as Data).roles) &&
+          ((access as Data).roles as string[]).includes(r.name)
+        )
       )
-    )
-      continue;
-    roles.add(r.id);
+        continue;
+      roles.add(r.id);
+    }
   }
   const activeScopes = new Set(
     (await dir.list('scope')).filter((s) => scope.split(' ').includes(s.name)).map((s) => s.id),

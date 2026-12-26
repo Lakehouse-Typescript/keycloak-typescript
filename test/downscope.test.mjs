@@ -67,6 +67,13 @@ test('Restricted exchange retains a pairwise subject and its binding on lightwei
   assert.ok(payload.sub && payload.sub !== user.id);
   assert.equal(payload.sub, decodeJwt(body.id_token).sub);
   assert.match(payload.jti, /^onltte:/);
+  assert.ok(![payload.aud].flat().includes('account'));
+  for (const path of ['account/', 'account/v1alpha1/']) {
+    const profile = await fetch(new URL('../../' + path, root), {
+      headers: { accept: 'application/json', authorization: 'Bearer ' + body.access_token },
+    });
+    assert.equal(profile.status, 401);
+  }
   const info = await fetch(root + 'userinfo', { headers: { authorization: 'Bearer ' + body.access_token } });
   assert.equal(info.status, 200);
   const view = await info.json();

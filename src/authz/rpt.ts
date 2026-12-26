@@ -77,7 +77,6 @@ export async function permissionClaims(
   const mappedAudience = access.aud;
   if (!hasAudience(access.aud, target.clientId)) access.aud = target.clientId;
   const names = scopes.active.map((s) => s.name);
-  if (target.serviceAccountsEnabled && !names.includes('service_account')) names.push('service_account');
   return { access, mappedAudience, scope: names.join(' ') };
 }
 

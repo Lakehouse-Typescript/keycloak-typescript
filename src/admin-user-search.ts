@@ -1,3 +1,4 @@
+import { type UserAccess } from './admin-v2-evaluation.js';
 import { validateImports } from './ldap-validation.js';
 import { matches, type Query } from './admin-helpers.js';
 import { fail, pagination } from './http.js';
@@ -96,7 +97,13 @@ function dateBoundary(input: string | undefined, end = false) {
   return end ? date.setUTCHours(23, 59, 59, 999) : date.setUTCHours(0, 0, 0, 0);
 }
 
-export async function userSearch(dir: Directory, q: Query, count: boolean) {
+export async function userSearch(dir: Directory, q: Query, count: boolean, access?: UserAccess) {
+  async function visible(users: User[]) {
+    if (!access) return users;
+    const result = [];
+    for (const user of users) if ((await access(user.id)).view) result.push(user);
+    return result;
+  }
   const users = await dir.list('user');
   const prefix = /^(id|username|email):/.exec(q.search ?? '');
   if (prefix) {
@@ -106,7 +113,7 @@ export async function userSearch(dir: Directory, q: Query, count: boolean) {
       prefix[1] as 'id' | 'username' | 'email',
       q.search!.slice(prefix[0].length),
     );
-    const checked = await validateImports(dir, found);
+    const checked = await validateImports(dir, await visible(found));
     return count ? checked.length : checked;
   }
   const criteria = criteriaFor(q);
@@ -135,30 +142,33 @@ export async function userSearch(dir: Directory, q: Query, count: boolean) {
         .map((row) => row.user_id),
     );
   }
-  const local = users.filter((user) => {
-    if (user.serviceAccountClientId && (terms || (!attributes.size && q.exact === undefined))) return false;
-    if (linked && !linked.has(user.id)) return false;
-    if (user.createdTimestamp < after || user.createdTimestamp > before) return false;
-    if (enabled && String(user.enabled) !== enabled) return false;
-    if (emailVerified && String(user.emailVerified) !== emailVerified) return false;
-    if (terms) return terms.every((term) => fields.some((name) => matchesTerm(user[name], term)));
-    if (!fields.every((name) => matches(user[name], attributes.get(name), exact))) return false;
-    if (!custom.length) return true;
-    const visible = visibleUser(dir.realm, user);
-    return custom.every(([name, text]) => {
-      // LDAP may map attributes before a profile field is registered for display.
-      const mapped =
-        user.federationLink &&
-        !name.startsWith('kc.') &&
-        !dir.realm.profile.attributes.some((field) => field.name === name);
-      return valuesOf(mapped ? user : visible, name).some((v) => matches(v, text, q.exact !== 'false'));
-    });
-  });
+  const local = await visible(
+    users.filter((user) => {
+      if (user.serviceAccountClientId && (terms || (!attributes.size && q.exact === undefined))) return false;
+      if (linked && !linked.has(user.id)) return false;
+      if (user.createdTimestamp < after || user.createdTimestamp > before) return false;
+      if (enabled && String(user.enabled) !== enabled) return false;
+      if (emailVerified && String(user.emailVerified) !== emailVerified) return false;
+      if (terms) return terms.every((term) => fields.some((name) => matchesTerm(user[name], term)));
+      if (!fields.every((name) => matches(user[name], attributes.get(name), exact))) return false;
+      if (!custom.length) return true;
+      const visible = visibleUser(dir.realm, user);
+      return custom.every(([name, text]) => {
+        // LDAP may map attributes before a profile field is registered for display.
+        const mapped =
+          user.federationLink &&
+          !name.startsWith('kc.') &&
+          !dir.realm.profile.attributes.some((field) => field.name === name);
+        return valuesOf(mapped ? user : visible, name).some((v) => matches(v, text, q.exact !== 'false'));
+      });
+    }),
+  );
   if (count) return local.length;
   const { start, limit } = pagination(q, 100);
   if (!limit) return [];
   const end = start + limit;
-  const remote = end <= local.length ? [] : await discover(dir, criteria, end - local.length, users);
+  const remote =
+    end <= local.length ? [] : await visible(await discover(dir, criteria, end - local.length, users));
   // Keycloak validates the selected page, leaving skipped users untouched.
   const page = local.slice(start, end).concat(remote.slice(Math.max(0, start - local.length)));
   return validateImports(dir, page);

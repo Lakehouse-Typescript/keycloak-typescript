@@ -1,3 +1,4 @@
+import { activeV2, adminStore, authorizationSchema, pruneAdminResources } from '../admin-v2.js';
 import { Resources } from './resources.js';
 import { uriResources } from './paths.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -50,9 +51,16 @@ export async function authorizationAdmin(
   const none = () => noContent(reply);
   const named = (item: { name: string }) => matches(item.name, q.name, q.exact === 'true');
   const handle = async (current: Directory, server: Server) => {
+    const managed = adminStore(dir, client);
+    if (
+      managed &&
+      (kind === 'settings' || kind === 'import' || (!get && kind !== 'policy' && kind !== 'permission'))
+    )
+      fail(400, 'Not supported for this client.', 'invalid_request');
     if (!kind) {
       if (get)
         return {
+          ...(managed && activeV2(dir) ? { authorizationSchema } : {}),
           decisionStrategy: server.decisionStrategy,
           allowRemoteResourceManagement: server.allowRemoteResourceManagement,
           policyEnforcementMode: server.policyEnforcementMode,
@@ -239,7 +247,11 @@ export async function authorizationAdmin(
     return fail(404, 'Unknown authorization endpoint');
   };
   if (get || key === 'evaluate') return handle(dir, await readServer(dir, client));
-  return editServer(dir, client, handle);
+  return editServer(dir, client, async (tx, server) => {
+    const result = await handle(tx, server);
+    if (adminStore(dir, client)) pruneAdminResources(server);
+    return result;
+  });
 }
 function byName(a: { name: string }, b: { name: string }) {
   return a.name.localeCompare(b.name);

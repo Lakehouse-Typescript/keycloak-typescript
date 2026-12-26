@@ -1,3 +1,13 @@
+import { restoreVerifiableCredentials } from './verifiable-credentials.js';
+import { isWebAuthn } from './webauthn-record.js';
+import { workflowProvider, restoreWorkflows } from './workflows/transfer.js';
+import { restoreOrganizations } from './organization-transfer.js';
+import { saveConsent } from './consent.js';
+import { restoreCredentials } from './realm-file-credentials.js';
+import { type DB } from './database.js';
+import { createRealm, storedRealm, type ClientUpdater } from './model.js';
+import { provisionAdmin, adminStore } from './admin-v2.js';
+import { checkDefault } from './parameterized-scopes.js';
 import { assignAdminScope, adminScope } from './admin-client.js';
 import { providers, restoreLdap, storageType, unsynced } from './ldap-config.js';
 import { authentication, updateOverrides } from './flows.js';
@@ -39,6 +49,7 @@ export async function removeGroup(dir: Directory, id: string) {
   await dir.table('group').where({ id }).del();
 }
 export async function removeClient(dir: Directory, client: Client) {
+  if (adminStore(dir, client)) fail(403, 'Protected administrative client');
   if (client.serviceAccountsEnabled) await dir.deleteService(client);
   const roles = await dir.table('role').where({ container: client.id }).select('id');
   await detachPermissions(dir, [
@@ -190,6 +201,7 @@ async function configureRealm(dir: Directory, body: Data) {
   for (const [key, assignment] of assignments) {
     for (const name of strings(body[key] ?? [])) {
       const scope = (await dir.byName('scope', name)) ?? fail(400, 'Unknown client scope: ' + name);
+      if (assignment === 'default') checkDefault(scope);
       await dir.db('realm_assignments').insert({ target: scope.id, assignment }).onConflict('target').merge();
     }
   }
@@ -208,9 +220,47 @@ async function scopeLinks(dir: Directory, raw: unknown, container?: Client) {
   }
 }
 
-export async function importResources(dir: Directory, body: Data, partial = false, fineGrained = false) {
+export interface ImportSettings {
+  hostname?: string | undefined;
+  typesEnabled: boolean;
+  fineGrained: boolean;
+  sectorOrigins?: ReadonlySet<string> | undefined;
+  updater?: ClientUpdater | undefined;
+}
+export async function importRealm(
+  db: DB,
+  data: Data,
+  { typesEnabled, fineGrained, sectorOrigins, updater, hostname }: ImportSettings,
+  offlineUsers?: AsyncIterable<Data>,
+) {
+  const dir = await createRealm(db, data, undefined, typesEnabled, sectorOrigins, updater);
+  if (
+    dir.realm.adminPermissionsEnabled ||
+    (data.adminPermissionsClient != null &&
+      Array.isArray(data.clients) &&
+      data.clients.some((c) => c?.clientId === 'admin-permissions'))
+  ) {
+    dir.realm.adminPermissionsClient = await provisionAdmin(dir);
+    await db('realms')
+      .where({ id: dir.realm.id })
+      .update({ settings: JSON.stringify(storedRealm(dir.realm)) });
+  }
+  await importResources(dir, data, false, fineGrained, offlineUsers, hostname);
+
+  return dir;
+}
+
+export async function importResources(
+  dir: Directory,
+  body: Data,
+  partial = false,
+  fineGrained = false,
+  offlineUsers?: AsyncIterable<Data>,
+  hostname?: string,
+) {
   const bindings = new ManagementImport();
   let management: { client: Client; data: Data } | undefined;
+  let adminSettings: { client: Client; data: Data } | undefined;
   const { plan, finish } = reporter(partial ? (body.ifResourceExists ?? 'FAIL') : 'FAIL');
   if (!partial) await configureRealm(dir, body);
   // Save the previous identities before a parent replacement cascades to its children.
@@ -279,6 +329,13 @@ export async function importResources(dir: Directory, body: Data, partial = fals
     }
     const name = string(data.clientId, 'clientId');
     const existing = oldClients.get(name);
+    if (existing && adminStore(dir, existing)) {
+      if (partial) continue;
+      if (adminSettings) fail(400, 'Duplicate administrative client');
+      bindings.add('client', data.id, existing.id);
+      adminSettings = { client: existing, data: object(data.authorizationSettings ?? {}) };
+      continue;
+    }
     if (internalClients.has(name) || (partial && name.endsWith('-realm'))) {
       if (partial) continue;
       if (existing) {
@@ -307,7 +364,11 @@ export async function importResources(dir: Directory, body: Data, partial = fals
     if (!report) continue;
     if (existing) await removeClient(dir, existing);
     if (data.secret === '**********') delete data.secret;
-    const client = await dir.client(data, undefined, { source: 'ByAuthenticatedUser' });
+    const client = await dir.client(data, undefined, {
+      source: 'ByAuthenticatedUser',
+      // A full export can intentionally omit the service account connection mappers.
+      preserveScopeAssignments: !partial && Array.isArray(data.defaultClientScopes),
+    });
     bindings.add('client', data.id, client.id);
     report(client.id);
     clients.push({ client, settings: data.authorizationSettings });
@@ -370,25 +431,100 @@ export async function importResources(dir: Directory, body: Data, partial = fals
     for (const [client, links] of Object.entries(object(body.clientScopeMappings ?? {})))
       await scopeLinks(dir, links, await clientFor(dir, client));
   }
-  for (const data of records(body.users)) {
+  for await (const data of offlineUsers ?? records(body.users)) {
+    const service =
+      offlineUsers && data.serviceAccountClientId
+        ? string(data.serviceAccountClientId, 'service account')
+        : undefined;
     const username = string(
-      dir.realm.registrationEmailAsUsername ? data.email : data.username,
+      !service && dir.realm.registrationEmailAsUsername ? data.email : data.username,
       'username',
     ).toLowerCase();
     const existing = await dir.byName('user', username);
-    const report = plan('USER', username, existing?.id);
+    const report = plan('USER', username, service ? undefined : existing?.id);
     if (!report) continue;
-    if (existing?.serviceAccountClientId) fail(400, 'Service accounts are managed by the client');
-    if (existing) await dir.deleteUsers([existing.id]);
-    const user = await writeUser(dir, data);
+    let user: User;
+    if (offlineUsers) {
+      if (data.federationLink) fail(400, 'External directory users require directory synchronization');
+      if (service && existing?.serviceAccountClientId !== service) fail(400, 'Unknown service account');
+      const credentials = records(data.credentials);
+      const encoded = credentials.filter((c) => c.secretData != null);
+      if (encoded.length && encoded.length !== credentials.length) fail(400, 'Mixed credential formats');
+      if (service && credentials.length) fail(400, 'Unexpected service account credentials');
+      const id = data.id == null ? undefined : string(data.id, 'user ID', 64);
+      if (
+        id &&
+        (!/^[A-Za-z0-9_.-]+$/.test(id) ||
+          ['.', '..', 'count', 'profile', 'Users', 'Groups', 'Clients', 'Organizations', 'Roles'].includes(
+            id,
+          ))
+      )
+        fail(400, 'Invalid local user ID');
+      if (!id && encoded.some((c) => typeof c.type === 'string' && isWebAuthn(c.type)))
+        fail(400, 'WebAuthn requires the original user ID');
+      const createdTimestamp = Number(data.createdTimestamp ?? Date.now());
+      if (!Number.isSafeInteger(createdTimestamp) || createdTimestamp < 0)
+        fail(400, 'Invalid user timestamp');
+      // Client creation seeded this account before the user file was available.
+      // Recreate it under its portable subject, retaining the client's own role grants.
+      const replace = existing && service && id && existing.id !== id;
+      const seeded = replace ? await dir.targets(existing.id, 'role') : [];
+      if (replace) await dir.deleteUsers([existing.id]);
+      user = await dir.user(
+        { ...data, username, credentials: encoded.length ? [] : credentials },
+        replace ? undefined : existing,
+        service,
+        undefined,
+        { ...(id ? { id } : {}), createdTimestamp },
+      );
+      for (const role of seeded)
+        if (role.clientRole && data.clientRoles == null) await dir.link(user.id, role.id);
+      if (encoded.length) await restoreCredentials(dir, user, encoded, hostname);
+      await restoreVerifiableCredentials(
+        dir,
+        user,
+        records(data.verifiableCredentials),
+        records(data.issuedVerifiableCredentials),
+        (id) => bindings.clientId(id),
+      );
+      if (data.groups != null)
+        await dir
+          .db('links')
+          .where({ source: user.id })
+          .whereIn('target', dir.table('group').select('id'))
+          .del();
+      if (data.realmRoles != null)
+        await dir
+          .db('links')
+          .where({ source: user.id })
+          .whereIn('target', dir.table('role').where({ container: dir.realm.id }).select('id'))
+          .del();
+      for (const consent of records(data.clientConsents)) {
+        const client = await clientFor(dir, string(consent.clientId, 'consent client'));
+        const ids = [];
+        for (const name of strings(consent.grantedClientScopes ?? [])) {
+          const scope = await dir.byName('scope', name);
+          if (scope && scope.attributes['is.parameterized.scope'] !== 'true') ids.push(scope.id);
+        }
+        if (ids.length) await saveConsent(dir, user, client, ids);
+      }
+    } else {
+      if (existing?.serviceAccountClientId) fail(400, 'Service accounts are managed by the client');
+      if (existing) await dir.deleteUsers([existing.id]);
+      user = await writeUser(dir, data);
+    }
+    bindings.bindId(data.id, user.id);
     report(user.id);
     for (const identity of records(data.federatedIdentities))
       await addIdentity(dir, user, string(identity.identityProvider, 'provider'), identity);
     await mapRoles(dir, user.id, data.realmRoles, data.clientRoles);
     for (const path of strings(data.groups ?? [])) await dir.link(user.id, (await findGroup(dir, path)).id);
   }
+  if (offlineUsers) await restoreWorkflows(dir, records(object(body.components ?? {})[workflowProvider]));
+  if (!partial) await restoreOrganizations(dir, body.organizations, bindings, mapRoles);
   for (const { client, settings } of clients)
     if (settings) await editServer(dir, client, (d, s) => importSettings(d, client, s, object(settings)));
+  if (adminSettings) await bindings.restoreAdmin(dir, adminSettings.client, adminSettings.data);
   if (management) await bindings.restore(dir, management.client, management.data);
   return finish();
 }

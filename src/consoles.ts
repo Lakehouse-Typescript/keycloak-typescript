@@ -1,5 +1,5 @@
+import { vcEnabled } from './vc-config.js';
 import { version } from './version.js';
-import { accountDeletionRole } from './account-deletion.js';
 import { actionEnabled, authentication, deleteAccountAction } from './flows.js';
 import { translations, selectLocale, setThemeMessages } from './localization.js';
 import type { Realm } from './model.js';
@@ -11,7 +11,7 @@ import { getProperties } from 'properties-file';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { digest, fail, now, random } from './http.js';
 import type { DB } from './database.js';
-import { account } from './account.js';
+import { account, requireAccountClient } from './account.js';
 import { Tokens } from './tokens.js';
 import { Directory, realmByName } from './model.js';
 
@@ -128,16 +128,33 @@ export async function registerConsoles(app: FastifyInstance, db: DB, base: () =>
       admin = ui === 'admin',
       resourceUrl = root + ui + '/' + uiTheme[ui];
     const state = admin ? undefined : await authentication(db, info.id);
-    let deleteAccountAllowed = false;
+    let deleteAccountAllowed = false,
+      isViewGroupsEnabled = false,
+      isViewApplicationsEnabled = false,
+      isOid4VciEnabled = false;
     const cookie = reply.request.cookies.KEYCLOAK_IDENTITY;
-    if (cookie && state && actionEnabled(state, deleteAccountAction)) {
+    if (cookie && state) {
       const row = await db('sessions')
         .where({ realm: info.id, sso: digest(cookie) })
         .whereNull('offline_scope_id')
         .where('expires', '>', now())
         .orderBy('last_access', 'desc')
         .first('user_id');
-      if (row) deleteAccountAllowed = await accountDeletionRole(new Directory(db, info), row.user_id, true);
+      if (row) {
+        const dir = new Directory(db, info);
+        const client = await dir.byName('client', 'account');
+        const roles = new Set(
+          (await dir.roles(row.user_id))
+            .filter((r) => r.clientRole && r.containerId === client?.id)
+            .map((r) => r.name),
+        );
+        const can = (role: string) => roles.has('manage-account') || roles.has(role);
+        deleteAccountAllowed = actionEnabled(state, deleteAccountAction) && can('delete-account');
+        isViewApplicationsEnabled = can('view-applications');
+        isViewGroupsEnabled = can('view-groups') && (await dir.targets(row.user_id, 'group')).length > 0;
+        isOid4VciEnabled =
+          vcEnabled(db) && info.verifiableCredentialsEnabled && can('view-verifiable-credentials');
+      }
     }
     const vendor = root + 'common/keycloak/vendor/';
     const imports = {
@@ -184,9 +201,9 @@ export async function registerConsoles(app: FastifyInstance, db: DB, base: () =>
               deleteAccountAllowed,
               updateEmailFeatureEnabled: true,
               updateEmailActionEnabled: actionEnabled(state!, 'UPDATE_EMAIL'),
-              isViewApplicationsEnabled: true,
-              isViewGroupsEnabled: false,
-              isOid4VciEnabled: false,
+              isViewApplicationsEnabled,
+              isViewGroupsEnabled,
+              isOid4VciEnabled,
             },
           }),
     };
@@ -212,9 +229,12 @@ export async function registerConsoles(app: FastifyInstance, db: DB, base: () =>
       const name = (req.params as { realm: string }).realm;
       const realm = await realmByName(db, name);
       if (!realm || (!realm.enabled && ui !== 'account')) fail(404, 'Realm not found');
-      if (ui === 'account' && !req.headers.accept?.includes('text/html')) {
+      if (ui === 'account') {
         const tail = (req.params as { '*': string })['*'];
-        return account(req, reply, new Tokens(new Directory(db, realm), base() + '/realms/' + name), tail);
+        const dir = new Directory(db, realm);
+        if (!req.headers.accept?.includes('text/html') || /^v\d[\w-]*(?:\/|$)/.test(tail))
+          return account(req, reply, new Tokens(dir, base() + '/realms/' + name), tail);
+        await requireAccountClient(dir);
       }
       return render(
         reply,

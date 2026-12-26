@@ -43,7 +43,13 @@ try {
   };
   const setFields = (...more) =>
     admin.users.updateProfile({ ...defaults, attributes: [...defaults.attributes, field, ...more] });
-  await setFields();
+  await setFields({
+    name: 'appointment',
+    displayName: 'Appointment',
+    permissions: { view: both, edit: both },
+    annotations: { inputType: 'html5-date' },
+    validations: { 'iso-date': {} },
+  });
   const passwordLogin = () => grant({ grant_type: 'password', username: 'alice', password: alice.password });
   assert.equal((await passwordLogin()).status, 400);
   browser = await chromium.launch({
@@ -61,6 +67,9 @@ try {
   }
   async function submit(page, region) {
     await page.locator('select[name="region"]').selectOption(region);
+    const date = page.locator('input[name="appointment"]');
+    assert.equal(await date.getAttribute('type'), 'date');
+    await date.fill('2028-02-29');
     await page.locator('form:has(select[name="region"]) [type="submit"]').first().click();
     await page.waitForURL(redirect_uri + '*');
     const code = new URL(page.url()).searchParams.get('code');
@@ -89,6 +98,8 @@ try {
   await submit(signup, 'west');
   const [created] = await admin.users.find({ username: 'blair', exact: true });
   assert.deepEqual(created.attributes.region, ['west']);
+  assert.deepEqual(created.attributes.appointment, ['2028-02-29']);
+  assert.deepEqual((await admin.users.findOne({ id: alice.id })).attributes.appointment, ['2028-02-29']);
   console.log('Registration saved the required custom field');
 } finally {
   await browser?.close();

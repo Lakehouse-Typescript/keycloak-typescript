@@ -13,9 +13,21 @@ const attribute = (name: string, key: string, claim = key, type = 'String', prop
     'claim.name': claim,
     'jsonType.label': type,
   });
-const role = (kind: string, claim: string) =>
-  mapper(kind + ' roles', 'usermodel-' + kind + '-role', {
-    ...access,
+const note = (name: string, key: string, claim = key, targets: Record<string, string> = identity) =>
+  mapper(name, 'usersessionmodel-note', {
+    ...targets,
+    'user.session.note': key,
+    'claim.name': claim,
+    'jsonType.label': 'String',
+  });
+export const noteTemplates = [
+  note('Impersonator Username', 'IMPERSONATOR_USERNAME', 'impersonator.username'),
+  note('Impersonator User ID', 'IMPERSONATOR_ID', 'impersonator.id'),
+  note('gss delegation credential', 'gss_delegation_credential', 'gss_delegation_credential', access),
+];
+const role = (kind: string, claim: string, name = kind + ' roles', targets = access) =>
+  mapper(name, 'usermodel-' + kind + '-role', {
+    ...targets,
     'claim.name': claim,
     'jsonType.label': 'String',
     multivalued: 'true',
@@ -41,6 +53,14 @@ export function builtinMappers(scope: string, upgrade = false) {
       return [acr];
     case 'web-origins':
       return [mapper('allowed web origins', 'allowed-origins', access)];
+    case 'microprofile-jwt':
+      return [attribute('upn', 'username', 'upn'), role('realm', 'groups', 'groups', identity)];
+    case 'service_account':
+      return [
+        note('Client Host', 'clientHost'),
+        note('Client ID', 'client_id'),
+        note('Client IP Address', 'clientAddress'),
+      ];
     case 'roles':
       return [
         role('realm', 'realm_access.roles'),

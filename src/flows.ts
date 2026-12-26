@@ -804,26 +804,55 @@ const factorType = (id?: string): FactorType | undefined =>
         ? 'otp'
         : undefined;
 
+function credentialType(id?: string) {
+  if (isPasswordForm(id) || id === 'direct-grant-validate-password') return 'password';
+  return id === passwordlessProvider ? 'webauthn-passwordless' : factorType(id);
+}
+
+export function enabledCredentialTypes(state: Authentication, realm: Realm) {
+  const enabled = new Set<string>();
+  for (const root of state.flows) {
+    for (const {
+      step: { providerId },
+    } of steps(root, true)) {
+      const type = credentialType(providerId);
+      if (type) enabled.add(type);
+      if (
+        realm.webAuthnPolicyPasswordlessPasskeysEnabled &&
+        (providerId === usernameForm || providerId === combinedForm)
+      )
+        enabled.add('webauthn-passwordless');
+    }
+  }
+  return enabled;
+}
+
 // Nested flows inherit their parent's level. Sibling flows start at the parent's level again.
-export function credentialLevel(state: Authentication, flow: Flow, target: string, configured: Set<string>) {
+function credentialLevels(state: Authentication, flow: Flow, includeDisabled: boolean) {
   const byType = new Map<string, number>();
   function collect(group: Flow, level: number) {
     for (const step of group.steps) {
-      if (step.requirement === 'DISABLED') continue;
+      if (!includeDisabled && step.requirement === 'DISABLED') continue;
       if (step.flow) collect(step.flow, level);
       else if (step.providerId === levelProvider)
         level = levelConfig(state.configs.find((c) => c.id === step.configId)?.config).level;
       else {
-        const type = isPasswordForm(step.providerId)
-          ? 'password'
-          : step.providerId === passwordlessProvider
-            ? 'webauthn-passwordless'
-            : factorType(step.providerId);
+        const type = credentialType(step.providerId);
         if (type) byType.set(type, level);
       }
     }
   }
   collect(flow, 0);
+  return byType;
+}
+
+// Keycloak's removal policy reads every configured level, including disabled branches.
+export function removalLevel(state: Authentication, flow: Flow, target: string) {
+  return credentialLevels(state, flow, true).get(target) ?? 0;
+}
+
+export function credentialLevel(state: Authentication, flow: Flow, target: string, configured: Set<string>) {
+  const byType = credentialLevels(state, flow, false);
   let level = byType.get(target) ?? 0;
   // First-time setup uses the highest level the user can already satisfy.
   while (level > 0) {

@@ -1,7 +1,8 @@
+import { keyLookup } from './webauthn-record.js';
 import { enrollmentProof } from './enrollment-proof.js';
 import type { ActionProof } from './action-age.js';
 import { factorProof, nextCredentialPosition } from './credentials.js';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -31,11 +32,6 @@ export interface Ceremony {
   challenge: string;
   kind: KeyKind;
   rpID: string;
-}
-function lookup(rpID: string, id: string) {
-  return createHash('sha256')
-    .update(rpID + '\0' + id)
-    .digest('hex');
 }
 export async function userKeys(db: DB, userId: string, kind: KeyKind, rpID: string) {
   const rows = await db('webauthn_keys as k')
@@ -145,7 +141,7 @@ export async function registerKey(
       id,
       user_id: userId,
       type: step.kind,
-      secret: '{}',
+      secret: JSON.stringify({ attestationStatementFormat: verification.registrationInfo.fmt }),
       created: Date.now(),
       position,
       label: label?.trim()
@@ -156,7 +152,7 @@ export async function registerKey(
     });
     await tx('webauthn_keys').insert({
       credential_id: id,
-      lookup: lookup(step.rpID, credential.id),
+      lookup: keyLookup(step.rpID, credential.id),
       rp_id: step.rpID,
       external_id: credential.id,
       public_key: Buffer.from(credential.publicKey).toString('base64url'),
@@ -199,7 +195,7 @@ export async function authenticateKey(
       'u.realm': realm.id,
       'u.kind': 'user',
       'c.type': step.kind,
-      'k.lookup': lookup(step.rpID, string(response.id, 'credential ID', 4096)),
+      'k.lookup': keyLookup(step.rpID, string(response.id, 'credential ID', 4096)),
     })
     .select('k.*', 'c.user_id')
     .first();
@@ -241,6 +237,7 @@ export async function authenticateKey(
     await tx('webauthn_keys').where({ credential_id: row.credential_id }).update({
       counter: verified.authenticationInfo.newCounter,
       backed_up: verified.authenticationInfo.credentialBackedUp,
+      device_type: verified.authenticationInfo.credentialDeviceType,
     });
     await tx('login_failures').where({ user_id: user.id }).del();
     return { user, credential: row.credential_id as string };

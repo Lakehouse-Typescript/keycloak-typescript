@@ -1,3 +1,5 @@
+import { type AdminV2 } from './admin-v2-evaluation.js';
+import { detachAdminResources } from './admin-v2.js';
 import { visibleUser } from './user-profile.js';
 import { providerByAlias, organizationProviders } from './providers.js';
 import { invitationRoutes } from './invitations.js';
@@ -31,7 +33,7 @@ function boolean(value: unknown, fallback: boolean) {
   if (typeof value !== 'boolean') fail(400, 'Invalid boolean');
   return value;
 }
-function model(body: Data, previous?: Organization): Organization {
+export function organizationModel(body: Data, previous?: Organization): Organization {
   const name = string(body.name, 'name'),
     alias = string(body.alias ?? name, 'alias');
   if (previous && previous.alias !== alias) fail(400, 'Cannot change the alias');
@@ -74,7 +76,7 @@ function model(body: Data, previous?: Organization): Organization {
   }
   return org;
 }
-async function save(dir: Directory, org: Organization, update = false) {
+export async function saveOrganization(dir: Directory, org: Organization, update = false) {
   const realm = dir.realm.id,
     { id, name, alias } = org,
     data = JSON.stringify(org);
@@ -144,6 +146,7 @@ export async function organizations(
   parts: string[],
   url: string,
   q: Query,
+  scoped?: AdminV2,
 ) {
   const { dir } = tokens;
   if (!dir.realm.organizationsEnabled) fail(404, 'Organizations not enabled for this realm.');
@@ -170,6 +173,7 @@ export async function organizations(
       const rows = await organizations.orderBy('name').select('data');
       const orgs: Organization[] = rows.map((r) => JSON.parse(r.data));
       const filtered = orgs.filter((o) => {
+        if (scoped && !scoped.allowed('Organizations', o.id, 'view')) return false;
         if (q.q)
           return q.q.split(/\s+/).every((term) => {
             const sep = term.indexOf(':');
@@ -185,8 +189,8 @@ export async function organizations(
       return id ? filtered.length : page(filtered, q, 10).map((o) => representation(o, q));
     }
     if (post && !id) {
-      const org = model(object(req.body));
-      await save(dir, org);
+      const org = organizationModel(object(req.body));
+      await saveOrganization(dir, org);
       return created(reply, url, org.id);
     }
     fail(405, 'Method not allowed');
@@ -202,12 +206,13 @@ export async function organizations(
   if (!resource) {
     if (get) return org;
     if (put) {
-      await save(dir, model(object(req.body), org), true);
+      await saveOrganization(dir, organizationModel(object(req.body), org), true);
       return noContent(reply);
     }
     if (del) {
       await removeOrganizationGroups(dir, id);
       await dir.deleteUsers(await members().where({ membership_type: 'MANAGED' }).pluck('user_id'));
+      await detachAdminResources(dir, [id]);
       await dir.db('organizations').where({ realm, id }).delete();
       return noContent(reply);
     }

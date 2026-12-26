@@ -7,6 +7,7 @@ The baseline is [Keycloak 26.8.4](https://github.com/keycloak/keycloak/releases/
 | Area | Evidence |
 | --- | --- |
 | Management interface | A shared Java and TypeScript test checks probes, event and password counters, HTTP durations, pool gauges and OpenMetrics and Prometheus text responses. |
+| Offline migration | [Realm files](#offline-realm-files) move between Java and TypeScript. The tests exercise startup import, directory layouts, sign-in, role and group mappings, organizations and rollback. |
 | Administration | The official admin client creates realms, users, service accounts, clients and groups. Shared API tests exercise role inheritance, scope mappings, mapper updates, group membership and deletion. |
 | OpenID Connect | The OpenID client checks discovery, PKCE, authorization code redemption, refresh, userinfo and logout. JWT verification uses the public realm keys. |
 | OpenID Connect mappers | The [catalog comparison](../test/mapper-catalog-contract.mjs) checks all 25 built-in provider IDs, names, priorities, field names, types, defaults and options against Java 26.8.4. Shared tests cover requested claims, role transformations, group attributes, session state, authentication references and token response fields. |
@@ -38,6 +39,7 @@ The baseline is [Keycloak 26.8.4](https://github.com/keycloak/keycloak/releases/
 | Application consent | Chrome checks initial approval, incremental scopes, forced review, silent sign-in, denial and refresh after revocation. The shared API workflow covers account grants and administrator revocation. The account console displays and removes access. Node-SAML checks role disclosure before the first signed assertion. |
 | Cluster administration | Shared checks cover application and administrator registration, renewal, hostname policies and removal. They request availability and revocation reports and verify administrator roles. A local receiver verifies signed callbacks, node expiry, response handling and per-origin delivery. Local token checks cover client and realm cutoffs. |
 | Client certificates and encryption | The shared workflow covers all six certificate endpoints, PKCS12, JKS, BCFKS, PEM and JWKS imports, encrypted ID tokens at login and refresh, signed UserInfo and both forms of encrypted UserInfo. Chrome imports a certificate through the admin console. |
+| Fine-grained admin permissions V2 | The [shared contract](../test/admin-v2-contract.mjs) covers scoped views, filtered queries, user and client delegation, group policies, revocation and realm switches. |
 | Management permissions | All 14 legacy operations run with the v1 feature enabled. The shared test checks scoped access and revocation. SQLite, PostgreSQL and MySQL checks cover concurrent changes. |
 | Client types | With the experimental feature enabled, the shared workflow checks the global catalog, inheritance, client settings, permissions and a change in grant eligibility. |
 | Client policies | The official admin client manages local profiles and policies. The shared workflow checks catalog discovery, validation, conditional browser settings, password and service grants, secret regeneration, overlap and early invalidation. SQL checks cover concurrent rotations. Chrome saves and reloads a custom profile next to the ten global profiles. |
@@ -59,6 +61,9 @@ The baseline is [Keycloak 26.8.4](https://github.com/keycloak/keycloak/releases/
 | Flow management | The shared workflow reaches all 39 operations under `/authentication/`. It checks independent copies, realm and client bindings, nested executions, configuration, required actions, priorities and provider metadata. |
 | Realm transfer | The official admin client checks all three conflict modes, the four export flag combinations, nested group lookup, role inheritance and secret masking. A separate check moves configuration between Java and TypeScript in both directions and verifies access after sign-in. |
 | User profiles | The shared workflow checks configuration, metadata, validators, attribute permissions and email usernames. Chrome verifies profile completion and registration on both servers. The official account console saves and reloads a custom field on TypeScript. |
+| [Account REST API](#account-rest-api) | Java 26.8.4 and TypeScript exercise the default and versioned paths, regular and lightweight user tokens, account audiences, role changes, profile updates and console availability. |
+| [Verifiable credential management](#verifiable-credential-management) | Java and TypeScript compare grants, snapshot refresh, permissions, console revocation and offline transfer of issued records. |
+| [Account credentials](#account-credentials) | Shared checks cover enabled methods, filtered metadata, owner labels, read-only access, OTP removal and client authentication levels. |
 | Self-service account deletion | The same Chromium workflow checks permissions, cancellation, the account console, offline refresh and audit history on Java 26.8.4 and TypeScript with SQLite, PostgreSQL and MySQL. |
 | Language preferences | Java and TypeScript share a Chromium workflow for locale selection, user profile metadata, ID tokens, profile events, registration, terms, silent sign-in and logout. |
 | Terms and Conditions | The shared Chromium check covers registration, a localized agreement, decline, retry, silent sign-in, session reuse and acceptance by email. |
@@ -66,7 +71,7 @@ The baseline is [Keycloak 26.8.4](https://github.com/keycloak/keycloak/releases/
 | LDAP federation | A disposable LDAP directory supplies users to both servers. The shared workflow verifies component management, connection checks, paged admin searches, on-demand imports, live text and binary attributes, Active Directory and eDirectory GUIDs, account controls, full names, fixed user attributes, missing user validation, group synchronization, recursive Active Directory memberships, direct and inherited realm and client roles, token refresh, browser and direct sign-in, read-only fields, local profile and password changes in `UNSYNCED` mode, removal, first sign-in and unlinking. |
 | Account email | A loopback SMTP server receives authenticated test messages from both implementations. Shared checks cover saved settings, password and client secret masking, connection tests, basic and XOAUTH2 authentication and all three administrator email endpoints. Chrome verifies registration, existing-user verification, password recovery and changes of email address. |
 | [Password and OTP recovery](#password-and-otp-recovery) | Chromium checks the built-in flow, copied execution settings, device selection, enrollment, password changes and return to the application. |
-| Password rules | The shared workflow covers password retention, expiration, administrator resets, browser changes and direct grants. Local tests cover registration, recovery and migration. Supported rules are `passwordHistory`, `passwordAge`, `forceExpiredPasswordChange`, `maxAuthAge`, `recoveryCodesWarningThreshold`, `length`, `maxLength`, `upperCase`, `lowerCase`, `digits`, `specialChars`, `notUsername`, `notContainsUsername` and `notEmail`. |
+| [Password rules](#password-hashing-and-denylists) | The shared workflow covers password retention, expiration, administrator resets, browser changes and direct grants. Local tests cover registration, recovery and migration. Supported rules are `hashAlgorithm`, `hashIterations`, `regexPattern`, `passwordBlacklist`, `passwordHistory`, `passwordAge`, `forceExpiredPasswordChange`, `maxAuthAge`, `recoveryCodesWarningThreshold`, `length`, `maxLength`, `upperCase`, `lowerCase`, `digits`, `specialChars`, `notUsername`, `notContainsUsername` and `notEmail`. |
 | [Dedicated WebAuthn Passwordless Authenticator](#dedicated-webauthn-passwordless-authenticator) | Java 26.8.4 and TypeScript browser checks compare discoverable and non-discoverable credentials, method order, password and OTP combinations, linked accounts and token method references. |
 | WebAuthn | Chrome uses a virtual CTAP2 authenticator for enrollment, passkey-only sign-in, cancellation and confirmation of removal, and a security key as a second factor. The browser moves the passkey before and after the password and verifies that a password reset preserves the order. The TypeScript workflow restarts the server between enrollment and sign-in. |
 | Lifecycle workflows | All nine workflow operations run against both servers. Chrome creates a YAML definition in the admin console. Competing workers share a database on SQLite, PostgreSQL and MySQL. |
@@ -198,6 +203,59 @@ The server uses the most specific available message. For example, with `de-AT` s
 
 Run `npm run test:locale` for the [Chromium workflow](../scripts/locale.mjs). Set `KC_CONSOLE_DIR` to the installed console directory to exercise bundled messages too. For Java, point `KEYCLOAK_HOME` at a dedicated 26.8.4 distribution and run `npm run test:java -- --locale`. The [integration tests](../test/locale.test.mjs) cover language negotiation, realm upgrades, settings changes, profile edits, email actions and switching during two-factor authentication.
 
+### Account REST API
+
+The default `/realms/{realm}/account/` and versioned `/realms/{realm}/account/v1alpha1/` URLs share the same operations. Send `Accept: application/json` with the signed-in user's bearer token. The HTML console uses the default URL. To get just the user's profile values, request `GET /realms/{realm}/account/v1alpha1/?userProfileMetadata=false`. The default response also includes field permissions, validators and groups.
+
+**Upgrade behavior.** Account REST requests require an enabled `account` client and a user token whose audience includes `account`. For tokens that omit the audience or account roles, the server applies the issuing client's introspection mappers. This supports lightweight tokens. An explicit restriction on a token exchange continues to apply. The operation also checks current role grants.
+
+| Status | What to check |
+| --- | --- |
+| 401 | Use a user sign-in and check the account audience. A service account receives this status even with the `manage-account` role. |
+| 403 | Check the operation's roles on the `account` client and the scopes granted to the caller. |
+| 404 | Check that account management is enabled and that the requested version is `v1alpha1`. |
+
+Run `npm run test:account-api` for the [shared workflow](../test/account-api-contract.mjs). Add `-- --console` to exercise the installed console alongside REST requests. With `KEYCLOAK_HOME` pointing to a dedicated Java 26.8.4 installation, run `npm run test:java -- --account-api --console`.
+
+### Account credentials
+
+Use the signed-in user's access token with `/realms/{realm}/account/credentials`. Send `Accept: application/json` and request the appropriate role on the `account` client.
+
+| Request relative to the collection | Account role | Result |
+| --- | --- | --- |
+| `GET` | `view-profile` or `manage-account` | Lists enabled methods and the user's public credential metadata. |
+| `GET ?type=otp&user-credentials=false` | `view-profile` or `manage-account` | Returns the OTP provider description alone. |
+| `PUT /{credentialId}/label` | `manage-account` | Accepts a JSON string such as `"Office phone"` with `Content-Type: application/json`. A JSON `null` clears the label. Success returns 204. |
+| `DELETE /{credentialId}` | `manage-account` | The legacy endpoint removes an eligible local credential and returns 204. |
+
+**Upgrade behavior.** The list now follows enabled executions across all realm flows, including the state of parent executions. A fresh realm advertises password and OTP. Enabling additional methods adds them to the list. An existing credential stays visible when its setup action is disabled. For passwordless users the password entry offers `createAction` when password setup is enabled. Applications can use `user-credentials=false` to discover provider capabilities independently of enrollment.
+
+For interactive removal, start authorization with `kc_action=delete_credential:{credentialId}` so the user can confirm. The legacy REST operation checks the access token's `acr` against the client's browser flow override or the realm browser flow. For removal, configured authentication levels also apply in disabled branches. The server preserves the account's last passwordless key when that key is the only local or directory sign-in method. A successful removal records `REMOVE_CREDENTIAL` and, for an authenticator app, `REMOVE_TOTP` when those events are enabled.
+
+Run `npm run test:account-credentials` for the [API comparison](../test/account-credentials-contract.mjs) and `npm run test:otp` for [browser enrollment and removal](../scripts/otp.mjs). With a dedicated Java 26.8.4 distribution in `KEYCLOAK_HOME`, use `npm run test:java -- --account-credentials` and `npm run test:java -- --otp`.
+
+### Verifiable credential management
+
+Enable the preview with `KC_FEATURES=oid4vc-vci` or `features: ['oid4vc-vci']` and set `verifiableCredentialsEnabled: true` on the realm. Both feature settings also accept `oid4vc-vci:v1`. Enable the same feature during offline imports. New realms include the `oid4vc_natural_person_jwt` and `oid4vc_natural_person_sd` credential scopes and two account roles. Custom scopes use protocol `oid4vc`. The attribute `vc.credential_configuration_id` defaults to the scope name.
+
+An administrator with permission to manage a user can grant a credential by posting `{"credentialScopeName":"oid4vc_natural_person_jwt"}` to `/admin/realms/{realm}/users/{userId}/vc/credentials`. A successful grant returns HTTP 200 and the record. A second grant for the same user and scope returns 409. Read access uses the user's administration view permission.
+
+| Under `/admin/realms/{realm}/users/{userId}/vc` | Result |
+| --- | --- |
+| `GET /credentials` | Grants, revision IDs, timestamps and attribute snapshots |
+| `PUT /credentials/{credentialScopeName}` | Refresh the snapshot and replace the revision ID |
+| `DELETE /credentials/{credentialScopeName}` | Remove the grant and its issued records |
+| `GET /issued-credentials` | Issued records including the wallet client ID |
+| `DELETE /issued-credentials/{id}` | Remove one issued record and retain the grant |
+
+**Data retention.** A grant stores a copy of administrator-readable profile attributes, or the explicit `userAttributes` map supplied by the administrator. Profile changes leave the snapshot intact until a refresh. Restrict administrative user access and protect offline exports as personal data. Account responses expose the grant name, configuration ID, revision and timestamps. Offline transfer preserves the original snapshots and resolves wallet client IDs in the destination realm.
+
+The account console lets a signed-in user review and revoke grants. Under `/realms/{realm}/account/`, use `GET verifiable-credentials` or `GET issued-verifiable-credentials` and append a scope name or issued ID for `DELETE`. The `v1alpha1/` paths use the collection name without a trailing slash. The `view-verifiable-credentials` role grants read access. The `manage-verifiable-credentials` and `manage-account` roles grant both read and revoke access.
+
+This feature covers grant administration, self-service revocation and transfer of existing issuance records. Wallet issuance, offers and issuer discovery are separate compatibility work. Revocation here deletes the server record. A verifier of an already downloaded document needs its own status policy.
+
+Run `npm run test:verifiable-credentials -- --console` for the [shared API checks](../test/verifiable-credentials-contract.mjs) and the [Chromium workflow](../scripts/verifiable-credentials.mjs). With a dedicated Java 26.8.4 installation in `KEYCLOAK_HOME`, run `npm run test:java -- --verifiable-credentials --console` and `npm run test:realm-files-java -- --verifiable-credentials` for the [realm file round trip](../test/verifiable-credentials-migration.mjs).
+
 ### Self-service account deletion
 
 The [setup guide](../README.md#let-users-delete-their-own-accounts) explains how to offer deletion as a choice. New realms and upgrades register `delete_account` with priority 60. The action starts disabled and the upgrade preserves existing settings.
@@ -282,6 +340,24 @@ The [delegated administration tests](../test/management-contract.mjs) check grou
 
 Run `npm run test:group-tree` for the API and delegated permission checks. Run `npm run test:group-console` with the official console assets and Chrome to search for a nested group, check its breadcrumbs and create a child. With `KEYCLOAK_HOME` set to a disposable Java 26.8.4 distribution, use `npm run test:java -- --group-tree` and `npm run test:java -- --group-tree --console` for the reference checks.
 
+### Offline realm files
+
+The [CLI examples](../README.md#move-realms-and-users-offline) use a separate database connection without opening an HTTP listener. The offline commands default to `data/export`. Startup import reads `data/import` and skips existing realms. For embedded startup pass `importRealm: { dir: 'data/import' }` to `createKeycloakServer`. You can select one file with `importRealm: { file: 'data/seed.json' }`.
+
+A directory uses `<name>-realm.json` and optional `<name>-users-<number>.json` files. Each user file contains `realm` and `users`. The importer checks file names and realm membership, processes the master realm first and reads numbered pages in numeric order. The selected realms share one transaction. A failure on a later page restores the previous contents. The directory exporter stages output in the destination, writes files with mode `0600` on POSIX systems and retires older numbered pages when re-exporting the same realm. Keep a separate backup of each version you want to retain.
+
+Offline files include local user IDs, direct role mappings, group paths, service accounts, provider links, ordinary client-scope approvals, organization domains, nested organization groups and memberships. Workflow configuration includes triggers, step order and delays. Workflow schedules start afresh. Realm signing keys are generated at the destination. Refresh issuer metadata and signing keys in applications, then have users sign in again. Sessions, offline grants, event history, pending workflow executions and value-specific consents stay local to the source deployment.
+
+The credential reader supports cleartext seed passwords, Argon2id 1.3 and PBKDF2 passwords and history, HOTP, TOTP, WebAuthn and recovery codes. Offline files contain password hashes, private OTP keys and hashes of unused recovery codes. Use `--users skip` with a directory for a configuration transfer and synchronize external directory users separately. The administrative partial export below masks credentials.
+
+WebAuthn transfers keep the original user ID, credential ID, public key, authenticator identifier, attestation format, transports and signature counter. The private key stays with the authenticator. Keep the same relying party (RP) ID across deployments. The exporter fills an empty `webAuthnPolicyRpId` or `webAuthnPolicyPasswordlessRpId` from registered keys. Each policy needs a single matching RP ID. For a Java export with an empty policy, set `KC_HOSTNAME` to the original HTTPS origin or supply the original RP ID in that policy. Embedded imports accept the origin through `hostname`. The next successful sign-in refreshes the device type and backup status.
+
+Recovery codes retain their numbering and the count of unused codes. Users with older sets bound to a TypeScript credential ID can keep using them locally. Ask these users to [generate a replacement set](../README.md#give-users-a-backup-sign-in-method) before exporting users. The exporter stops before publishing files if an older set still needs replacement.
+
+Run `npm run test:passkeys -- --migrate` with Chrome for a local sign-in after restore. With the Java distribution below, run `npm run test:realm-files-java -- --passkeys` to verify both WebAuthn methods on each server and compare counters. Use `npm run test:realm-files-java -- --recovery-codes` to verify a partially used set, rotate it in Java and use the next code in TypeScript.
+
+Run `npm run test:realm-files` for [local checks](../test/realm-files.test.mjs). With `KEYCLOAK_HOME` pointing to a dedicated 26.8.4 distribution, run `npm run test:realm-files-java` for a [round trip through Java's offline tools](../scripts/realm-files.mjs). The [SQL check](../scripts/realm-files-sql.mjs) uses `npm run test:realm-files-sql` with a dedicated `_test` database and the test administrator settings.
+
 ### Realm transfer
 
 The [bidirectional check](../scripts/transfer.mjs) uses two independent servers. Each source exports a realm and the other server creates it from the returned JSON. The test checks a profile field, a translation, default and nested groups, a client scope and its role mapping, a provider mapper, browser and direct grant flow assignments and inherited role claims for a newly created user. Run `npm run test:transfer` with the reference variables above. The [local tests](../test/transfer.test.mjs) cover transaction rollback, delegated access, remapping custom authentication flows and restoring Authorization Services resources.
@@ -290,7 +366,7 @@ Partial exports always include realm settings, client scopes, identity providers
 
 Partial import processes clients, realm and client roles, groups with nested children, users, identity providers and their mappers. Other configuration sections belong to realm creation. The default conflict policy is `FAIL`. The result counts top-level groups. Keycloak 26.8.4 reports an overwritten role in both the added and overwritten totals, and reports the owning client ID for client roles. Invalid references or conflicting names roll back the request. TypeScript returns a client error for invalid group and composite references where Java can return a server error.
 
-Use realm creation to restore selected configuration into a fresh destination. The implementation resolves mappings by name and group path, uses local built-in flows, restores supported custom flows by alias and generates fresh signing material. Reconfigure custom key providers, private credentials and deployment-specific endpoints on the destination. Partial exports omit users, sessions and event records. A separate database backup remains the recovery mechanism for those records. Supported imports use the server's 1 MiB JSON request limit. Additional component providers, external user stores, organization data, custom authenticators and offline bulk import remain compatibility work.
+Use realm creation to restore selected configuration into a fresh destination. The implementation resolves mappings by name and group path, uses local built-in flows, restores supported custom flows by alias and generates fresh signing material. Reconfigure custom key providers, private credentials and deployment-specific endpoints on the destination. Partial exports omit users, sessions and event records. A separate database backup remains the recovery mechanism for those records. HTTP imports use the server's 1 MiB JSON request limit. Use [offline realm files](#offline-realm-files) for larger transfers. Additional component providers, external user stores and custom authenticators remain compatibility work.
 
 ### User profiles
 
@@ -298,7 +374,19 @@ The [shared profile workflow](../test/profile-contract.mjs) uses the official cl
 
 An administrator can patch individual properties. Sending an explicit `attributes` map replaces editable profile data, so include the current email, first name, last name and all custom values to keep. Internal fields and read-only values stay under server control. With email usernames enabled, an administrative email change also updates the username.
 
-The built-in validators cover length, email, integer and decimal ranges, patterns, option lists, value counts, URIs, ISO calendar dates and selected username and person-name rules. Patterns use RE2JS syntax. Java-specific expressions, additional validator providers and locale-specific date formats remain compatibility work. Browser forms render text, number, email, textarea, selection and multi-value fields. The [browser check](../scripts/profile.mjs) completes an interactive login and exchanges the code before trying a password grant again.
+**Account updates.** Send a complete editable profile to `POST /realms/{realm}/account/` or `POST /realms/{realm}/account/v1alpha1/`. A successful edit returns 204. A validation error returns 400 with an `errors` array. Each entry contains a field name, a message key and the display name followed by any validator parameters. The account API serializes bounds as strings and uses JSON `null` for an open end. A single error also appears at the top level. A duplicate username or email returns 409 with the same structure.
+
+**Email updates.** In a realm with editable email addresses, `verifyEmail` requires verification at sign-in. A direct profile edit resets `emailVerified` when the address changes. Enable the `UPDATE_EMAIL` required action to make email read-only on the profile endpoint and offer the dedicated [email update flow](../README.md#email-verification-and-password-recovery). Realms that use the email address as the username keep that field under server control.
+
+**Event privacy.** Enabling storage of `UPDATE_PROFILE` events records the previous and updated values of changed account-visible fields, including names, email and custom attributes. Grant event history access to trusted administrators and choose a retention period appropriate for that data. The event uses client ID `account`, carries the user's session ID and sets `context` to `ACCOUNT`. Fields use `previous_` and `updated_` prefixes. Multiple values are joined with `::`. An unchanged submission records just the context. Reordering an existing list preserves its stored order. The edit and the event commit in one transaction.
+
+Run `npm run test:account-api` for the [account profile workflow](../test/account-profile-contract.mjs). The [SQLite tests](../test/account-profile.test.mjs) also cover concurrent edits, event selection and rollback if event storage fails.
+
+**Profile dates.** For calendar dates stored as `YYYY-MM-DD`, use `"validations": { "iso-date": {} }` and `"annotations": { "inputType": "html5-date" }`. The browser shows a date picker. When upgrading a TypeScript realm that used `local-date` for ISO values, switch those fields to `iso-date` to preserve the existing values. The `local-date` validator now follows the short date format for the user’s supported language or the realm default. The shared tests cover English `2/29/24` and German `29.02.2024`. Regional parsing uses the runtime’s internationalization data, Gregorian calendar days and the complete input string. Locale data, historical calendars and date parsing can vary between Java and Node.
+
+**Empty values.** Use `not-empty` to require at least one entry in a list. A submitted list containing an empty string has one entry. Use `not-blank` to require a populated list with text in every entry.
+
+The built-in validators also cover length, email, integer and decimal ranges, patterns, option lists, value counts, URIs and selected username and person-name rules. Patterns use RE2JS syntax. Java-specific expressions and additional validator providers remain compatibility work. Browser forms render text, number, email, date, textarea, selection and multi-value fields. The [browser check](../scripts/profile.mjs) completes an interactive login and exchanges the code before trying a password grant again.
 
 The SQLite migration test starts with pre-profile tables, checks that administrators retain access to custom fields, and verifies realm isolation and persistence after restart. The migration selects `ADMIN_EDIT` for existing realms. New realms default to declared attributes. `ADMIN_VIEW` gives administrators read access to unmanaged values and `ENABLED` gives both administrators and users edit access.
 
@@ -331,7 +419,28 @@ The evaluation endpoints under `clients/{id}/evaluate-scopes` use the realm name
 
 Previews return unsigned JSON through the same claim builders used during sign-in. Session and token identifiers are unique to the preview. Sign-in performs the separate consent, session, signing and encryption steps. Client viewers can inspect mapper and role lists. User previews also require visibility of the selected user. Available-scope summaries require client management.
 
-Fresh realms include the profile, email, basic, role, authentication context and web origin mappers. Phone and address are optional. Migration `028-scope-mappers` adds records for previously implicit claims to existing built-in scopes, preserving custom mappers by name and the original client assignments. The server resolves the user through the signed grant identifier and the active session, including for lightweight tokens that omit the subject. Further work includes custom provider extensions, configurable delegate allowlists, parameterized scopes and advanced claim transformations.
+Fresh realms include the profile, email, basic, role, authentication context and web origin mappers. Phone and address are optional. Migration `028-scope-mappers` adds records for previously implicit claims to existing built-in scopes, preserving custom mappers by name and the original client assignments. The server resolves the user through the signed grant identifier and the active session, including for lightweight tokens that omit the subject. Further work includes custom provider extensions, configurable delegate allowlists and advanced claim transformations.
+
+#### Parameterized client scopes
+
+[Create an optional project scope](../README.md#ask-for-access-to-specific-projects) with `parameterized-scopes` or `parameterized-scopes:v1` enabled. The CLI also honors `KC_FEATURES_DISABLED`. Server information lists the feature, parameter types and four mapper providers. Realm defaults and client defaults accept static scopes. A scope assigned as a default can become parameterized after its default assignments are removed.
+
+| Parameter type | Accepted value | Default mapper output |
+| --- | --- | --- |
+| `string` | A nonempty value up to 255 UTF-16 code units | Array |
+| `integer` | A signed decimal integer in the 64-bit range | Array |
+| `boolean` | `true` or `false`, ignoring case | Scalar |
+| `custom` | A complete match against the configured RE2 expression, up to 512 characters of pattern text | Array |
+| `username` | Another enabled user resolved by username, or by email when email sign-in is enabled | Array |
+| `user-delegation`, `client-delegation` | An enabled user or a client with a service account authorized to delegate for the signed-in user through [V2 permissions](#fine-grained-admin-permissions-v2) | Scalar |
+
+The longest matching scope name wins. Duplicate values are counted once. Set `parameterized.scope.repeatable` to override the type's default. The mapper's JSON type controls conversion. Use `String` to preserve large integer identifiers exactly across JavaScript clients. A parameter mapper can contribute to access tokens, ID tokens and introspection. UserInfo uses its own supported mapper set. A hidden scope contributes to token issuance and stays out of the visible scope list used for introspection.
+
+The username property mapper checks the caller's realm-management user visibility roles and V2 user permissions. Setting `parameterized.scope.allow.user.data` to `true` explicitly allows the selected property to be shared through this scope. Choose data suitable for that audience. The audience mapper uses the requested values as token recipients, so restrict values to trusted recipients through the scope configuration.
+
+Migration `070-parameterized-scopes` records approvals by scope and value and stores scope and target user IDs with the session. Replacing a user or scope under the same name requires a fresh grant. The browser and account API display each approval separately. The ordinary account consent update endpoint handles static scope IDs. Use interactive sign-in to approve new parameter values.
+
+Run `npm run test:parameterized-scopes` for the [shared API contract](../test/parameterized-scopes-contract.mjs) and `npm run test:parameterized-console` for the [browser workflow](../scripts/parameterized-console.mjs). With a dedicated Keycloak 26.8.4 distribution in `KEYCLOAK_HOME`, use `npm run test:java -- --parameterized-scopes` and `npm run test:java -- --parameterized-scopes --console` to compare the same workflows. The [local tests](../test/parameterized-scopes.test.mjs) cover isolated feature configuration, import, restart and identity replacement.
 
 #### Requested claims and response fields
 
@@ -382,7 +491,7 @@ The server remembers displayed scopes by user, client and scope ID. New permissi
 
 The account API lists applications at `/realms/{realm}/account/applications`. Use `GET` on `/{clientId}/consent` below that path to read a grant. Both `POST` and `PUT` replace the complete set of granted scopes. Pass `grantedScopes` as an array of objects with an `id` field. Encode the client ID as one URL segment. The account API uses the public client ID, while the scope IDs are internal identifiers.
 
-Application sign-out and revocation invalidate the affected sessions on this server. Services that validate signed access tokens locally can continue to accept them until expiration. Further work includes parameterized scopes and coordinated logout with remote applications.
+Application sign-out and revocation invalidate the affected sessions on this server. Services that validate signed access tokens locally can continue to accept them until expiration. The [parameterized scope checks](#parameterized-client-scopes) cover incremental consent. Further work includes coordinated logout with remote applications.
 
 ### Management interface
 
@@ -395,7 +504,7 @@ The management listener inherits application TLS and client certificate policy. 
 | `http_server_requests_seconds` | HTTP counts and time sums in seconds, grouped by route template, method, status and outcome. The `_max` gauge tracks the longest request since startup. |
 | `http_server_active_requests`, `http_server_active_connections` | In-flight requests and open connections per listener port. |
 | `agroal_active_count`, `agroal_available_count`, `agroal_awaiting_count` | Used and free database connections and pending acquisitions in the local Knex pool. |
-| `keycloak_credentials_password_hashing_validations_total` | Actual password checks by realm, result, algorithm and configured hashing strength. |
+| `keycloak_credentials_password_hashing_validations_total` | Actual password checks by realm, result, algorithm and strength of the verified credential. |
 | `keycloak_user_events_total` | [User events](https://www.keycloak.org/observability/event-metrics), counted independently of realm event storage. The `error` label is empty for successes. |
 | `process_uptime_seconds`, `process_start_time_seconds`, `process_resident_memory_bytes`, `nodejs_heap_size_used_bytes` | Uptime, start time, resident memory and JavaScript heap usage in the running process. |
 
@@ -416,6 +525,38 @@ The server validates a configured sector document when saving the client or mapp
 Migration `047-pairwise-subjects` adds a nullable subject to session and token exchange records. Existing public grants keep their user IDs. Each new grant binds the application subject to the original user record. UserInfo, introspection and logout retain the issued subject even after mapper edits. A change that would produce a different subject on refresh requires a new sign-in.
 
 The [shared checks](../test/pairwise-contract.mjs) cover previews, normal and lightweight tokens, refresh, UserInfo, signed introspection and registration. Run `npm run test:pairwise` to compare sector documents and two applications sharing a browser sign-in. The [local cases](../test/pairwise.test.mjs) cover a Java-generated test vector, sector allowlists, realm transfer, exchange, offline renewal and database upgrades.
+
+### MicroProfile JWT and service account scopes
+
+Fresh realms provide the 16 client scope names from Keycloak 26.8.4. The [shared comparison](../test/microprofile-contract.mjs) also checks all 31 built-in OpenID Connect mapper templates in server information, including their configurations. The template catalog describes the available mappings. A session note mapper emits a claim when its source note is present.
+
+The optional [MicroProfile JWT scope](../README.md#request-microprofile-jwt-claims) maps the username to `upn` and effective realm roles to `groups`. The server omits `groups` when the effective role set is empty. The comparison checks client role filtering, inheritance through parent groups, a membership change on refresh and the three Admin Console token previews.
+
+Enabling service accounts assigns `service_account` as a default client scope and keeps its name out of the visible token scope. Disabling service accounts removes the assignment. The following behavior applies to client credentials grants using this scope.
+
+| Destination | Transient grant | Grant with refresh enabled |
+| --- | --- | --- |
+| Regular access token and requested ID token | Client ID, host and address | Client ID, host and address |
+| Lightweight access token | Connection details omitted | Connection details omitted |
+| UserInfo | Connection details omitted | Client ID, host and address |
+| Introspection | Client ID | Client ID, host and address |
+| Session information | Internal binding for validation and revocation | Session ID and an active session |
+
+Migration `068-application-scopes` provisions missing definitions and preserves named custom scopes and existing client assignments. Add `service_account` as a default scope to opt an existing service account into the connection claims. Migration `069-transient-service-grants` distinguishes new transient grants from active sign-ins. For these grants, clients should use the token expiration time and expect `sid` and `session_state` to be absent. [Storage tests](../test/microprofile.test.mjs) cover upgrades, restart and realm transfer.
+
+Run `npm run test:microprofile` for the API checks and `npm run test:microprofile-console` with the official consoles installed for the [mapper pages](../scripts/microprofile-console.mjs). With `KEYCLOAK_HOME` set to a dedicated 26.8.4 distribution, use `npm run test:java -- --microprofile` and `npm run test:java -- --microprofile --console` for the same checks on Java.
+
+### Admin API tokens
+
+The [shared Java and TypeScript checks](../test/admin-token-contract.mjs) cover password, refresh and service account grants. The [client setup guide](../README.md#authorize-a-client-for-the-admin-rest-api) shows how to give an automation client a scoped read role.
+
+The default `admin-cli` access token for a password grant contains `iss`, `aud`, `azp`, `iat`, `exp`, `jti`, `sid`, `typ` and `scope`. The Admin REST API checks the issuer's admin audience and the exact `kc-admin-api` scope. A master administrator uses the master audience when managing a different realm. The admin console uses PKCE S256.
+
+The server resolves role mappings for lightweight tokens using the active client scopes and current grants. A full token retains the role claims issued at sign-in. Both paths check current role assignments on each request. Revoking a user's role therefore takes effect on the next administrative request.
+
+Migration `067-admin-api-audience` provisions the scope and mapper, adds the assignment to built-in administration clients that need it and preserves explicit token-format settings. It keeps existing optional assignments optional. [Storage and import tests](../test/admin-token.test.mjs) cover these choices, older exports and the independent audience and scope requirements.
+
+Run `npm run test:admin-tokens` locally. For a comparison with a disposable Keycloak 26.8.4 distribution, set `KEYCLOAK_HOME` and run `npm run test:java -- --admin-tokens`. The [browser check](../scripts/group-console.mjs) uses the official admin console to sign in and manage a nested group.
 
 ### Lightweight access tokens
 
@@ -819,9 +960,23 @@ The server stores the scope ID, user, client, issue time, last refresh, deadline
 
 Session expiration uses the configured timestamps. The server checks them on access and periodically deletes expired rows. Deployment-specific cache grace periods, cross-node invalidation and offline requesting party tokens remain areas for further work.
 
+### Fine-grained admin permissions V2
+
+The server enables V2 by default. Each realm starts with delegated permissions off. Set `adminPermissionsEnabled` to `true` on realm creation or update, then read `adminPermissionsClient.id` from the realm. The [reviewer example](../README.md#give-a-reviewer-access-to-one-user) uses the official admin client. In the Admin Console, open **Permissions** to review the policies and edit their scope permissions.
+
+The resource server publishes five resource types and 18 distinct scopes. Create a policy to identify the callers, then associate it with a scope permission. Set `resourceType` to `Users`, `Groups`, `Clients`, `Roles` or `Organizations`. Use the realm object's ID in `resources`. An empty list grants the scope across that type. A specific permission takes precedence over a type-wide permission for the same scope. Applicable permissions use unanimous decisions. Grant `view` for reading and `manage` for changes. The `query-users`, `query-groups` and `query-clients` roles let callers search for objects they can view.
+
+For a parameterized scope such as `delegate:bob`, the policy identifies Bob and the permission names the signed-in user as the resource with scope `delegate`. A group permission can instead grant `delegate-members` on the signed-in user's group. For client delegation, the policy can identify the client or its service account. The server rechecks the permission at refresh and binds each value to the original account ID.
+
+Turning off the realm switch pauses evaluation while retaining the client and policies. Use `KC_FEATURES_DISABLED=admin-fine-grained-authz` or `adminFineGrainedAuthz: false` to switch off the feature for a server. Select `admin-fine-grained-authz:v1` for the legacy API.
+
+For transfer, export clients, groups and roles. Supply the original user IDs in the import's `users` array when a permission targets individual users. The [transfer tests](../test/admin-v2.test.mjs) verify that destination IDs are rebound, missing targets stop the import, and deleted targets release their resources. The partial export contains realm configuration and excludes user accounts.
+
+Run `npm run test:admin-v2` for the API checks and `npm run test:admin-v2-console` for the browser edit workflow. With the reference distribution configured, use `npm run test:java -- --admin-v2` and `npm run test:java -- --admin-v2 --console`. The schema also advertises actions outside the tested routes, including impersonation.
+
 ### Management permissions
 
-The feature name `admin-fine-grained-authz:v1` selects Keycloak’s deprecated v1 management API. The default profile returns HTTP 501 for these routes. This switch is independent of the newer v2 administration model.
+The feature name `admin-fine-grained-authz:v1` selects Keycloak’s deprecated v1 management API. The default profile returns HTTP 501 for these routes. Selecting V1 switches the server to the legacy administration model.
 
 The [shared test](../test/management-contract.mjs) enables and disables management permissions for users, groups, clients, identity providers, realm roles and client roles. The two ways of addressing a realm role by name and by ID return the same permission references. With all six sample targets enabled, the `realm-management` authorization server contains six resources, sixteen shared scopes and twenty-five scope permissions.
 
@@ -1400,11 +1555,36 @@ The provider advertises a realm limit of three and a client limit of zero in its
 
 The [local checks](../test/session-count.test.mjs) cover activity order, expiry, offline grants, separate users, device approval, post-login flows, account sign-out and upgrade from an earlier SQLite database. The browser authorization response, token response, access token, ID token and refresh token now use the same public sign-in ID across applications. Each grant keeps its own refresh state. Existing tokens with a client-specific session ID remain valid until their normal expiration or revocation. Distributed session caches remain separate work.
 
+### Password hashing and denylists
+
+The realm's `hashAlgorithm` and `hashIterations` rules apply to newly created or changed passwords. The default algorithm is `argon2`. Omit the iteration rule or use `hashIterations(-1)` for the selected provider's default. These values match Keycloak 26.8.4.
+
+| Provider | Algorithm | Default iterations | Output bytes |
+| --- | --- | ---: | ---: |
+| `argon2` | Argon2id 1.3, 7,168 KiB, one lane | 5 | 32 |
+| `pbkdf2-sha512` | PBKDF2-HMAC-SHA512 | 210,000 | 64 |
+| `pbkdf2-sha256` | PBKDF2-HMAC-SHA256 | 600,000 | 32 |
+| `pbkdf2` | Legacy PBKDF2-HMAC-SHA1 | 1,300,000 | 64 |
+
+Use Argon2id for new realms. Earlier TypeScript releases generated Argon2id records with 65,536 KiB and three iterations. A policy refresh keeps the higher memory setting on those records. Explicit iteration counts range from 1 to 32 for Argon2id and 1 to 10,000,000 for PBKDF2. The importer accepts PBKDF2 results of 16–128 bytes with salts of 8–64 bytes. A successful sign-in refreshes the active credential when its provider, iterations or output length differ from policy. The update checks that both the credential and policy still match the versions used at sign-in. Its creation time, label, identity, position and history remain intact. Password validation metrics describe the record used for verification.
+
+`regexPattern` uses RE2JS and checks the entire value. Use RE2-compatible patterns when moving a Java realm. Repeated patterns resolve to the final expression, matching Java's policy builder. The server checks expressions when saving the realm. `passwordBlacklist` accepts a single filename in the configured server directory. Text lists use one UTF-8 entry per line and case-insensitive matching. Keycloak 26.8.4's precomputed Guava `.bloom` files use the same lookup. Bloom filters can reject a value by chance. The probability setting below controls newly built text filters.
+
+| Embedded `passwordBlacklist` option | Environment variable | Default |
+| --- | --- | --- |
+| `directory` | `KC_SPI_PASSWORD_POLICY__PASSWORD_BLACKLIST__BLACKLISTS_PATH` | `data/password-blacklists` |
+| `checkIntervalSeconds` | `KC_SPI_PASSWORD_POLICY__PASSWORD_BLACKLIST__CHECK_INTERVAL_SECONDS` | 60 |
+| `falsePositiveProbability` | `KC_SPI_PASSWORD_POLICY__PASSWORD_BLACKLIST__FALSE_POSITIVE_PROBABILITY` | 0.0001 |
+
+Each server loads the named list on first use and checks for updates on subsequent password changes after the interval. Zero keeps the initial version until restart. A reload failure keeps the last complete version. Place regular files directly in the directory. A missing file on first load returns HTTP 400 when saving the policy. Java 26.8.4 returned HTTP 500 in the comparison. Offline exports carry the filename. Deploy the corresponding list separately before restore.
+
+Run `npm run test:password-policy` locally and `npm run test:java -- --password-policy` with the Java distribution and Chrome to compare the [provider checks](../test/password-hash-contract.mjs) and [list checks](../test/password-list-contract.mjs). The [password migration check](../test/password-hash-migration.mjs) uses `npm run test:realm-files-java -- --password-hash` to sign in on Java with each exported provider, then sign in on TypeScript with the records refreshed by Java.
+
 ### Password history and expiration
 
 The [shared Chromium workflow](../scripts/password-policy.mjs) passed against Java 26.8.4 and the TypeScript server with SQLite, PostgreSQL and MySQL. Run `npm run test:password-policy` to check policy metadata, reset behavior, temporary passwords, browser retries, authorization code redemption and direct grants.
 
-`passwordHistory(n)` counts the active password as one of the protected values. `passwordAge(d)` checks the original creation date of each password against a rolling window of `d` days. A password covered by either rule stays protected. Both rules check the active password even with a value of zero. Setting a reuse or expiration rule to `-1` disables that rule. The server checks retained Argon2id hashes one at a time and prunes history on each successful replacement.
+`passwordHistory(n)` counts the active password as one of the protected values. `passwordAge(d)` checks the original creation date of each password against a rolling window of `d` days. A password covered by either rule stays protected. Both rules check the active password even with a value of zero. Setting a reuse or expiration rule to `-1` disables that rule. The server checks retained hashes one at a time using the provider recorded on each credential and prunes history on each successful replacement.
 
 `forceExpiredPasswordChange(d)` uses elapsed days at whole-second precision. With **Update Password** enabled, browser sign-in persists that action after successful authentication. An expired direct grant returns `invalid_grant` and leaves the account's required actions unchanged.
 
@@ -1521,7 +1701,7 @@ The realm accepts 6, 7 or 8 digits, SHA-1, SHA-256 or SHA-512, periods of 1–30
 
 The [setup guide](../README.md#give-users-a-backup-sign-in-method) covers enrollment, replacement and configuration. The `037-recovery-codes` migration adds the remaining count, registers the required action and adds the disabled execution to the built-in browser flow. Existing custom flows keep their prior steps and bindings.
 
-Each user can have one active set of 12 codes. The sign-in page requests a numbered code and accepts it with or without hyphens. The next position advances in the same transaction that consumes the code. The server stores SHA-512 hashes scoped to the set identifier. The pending setup ticket holds a fingerprint of the list. The admin API exposes the algorithm and counts. The account endpoint also reports usage and low-code warnings.
+Each user can have one active set of 12 codes. The sign-in page requests a numbered code and accepts it with or without hyphens. The next position advances in the same transaction that consumes the code. New sets use Java Keycloak’s SHA-512 representation. Existing sets retain their original ID-bound hash format until replacement. The pending setup ticket holds a fingerprint of the list. The admin API exposes the algorithm and counts. The account endpoint also reports usage and low-code warnings.
 
 Run `npm run test:recovery -- --exhaust` for the [Chromium comparison](../scripts/recovery-codes.mjs). It checks setup, application-initiated rotation, warnings and replacement after the last code against Java 26.8.4 or TypeScript. The TypeScript run checks the numbered download as well. The [local suite](../test/recovery-codes.test.mjs) covers concurrent sign-ins, independent SQLite workers, restart, setup cancellation, OTP selection, external sign-in and migration. Recovery codes apply to interactive authentication. Direct grants retain their configured OTP policy.
 

@@ -1,3 +1,4 @@
+import { vcEnabled, vcRoles } from './vc-config.js';
 import { builtIns } from './scopes.js';
 import type { Client, Directory, Role } from './model.js';
 import { found } from './http.js';
@@ -25,7 +26,6 @@ export async function defaults(dir: Directory) {
       clientId,
       name: '${client_' + clientId + '}',
       defaultClientScopes: builtIns,
-      optionalClientScopes: [],
       ...props,
     }));
   const account = await ensure('account', { publicClient: true, redirectUris: [accountPath] });
@@ -36,9 +36,6 @@ export async function defaults(dir: Directory) {
     attributes: { 'post.logout.redirect.uris': '+' },
   });
   await ensure('security-admin-console', {
-    optionalClientScopes: (await dir.assigned('scope', 'optional'))
-      .filter((s) => s.protocol === 'openid-connect')
-      .map((s) => s.name),
     publicClient: true,
     redirectUris: [consolePath],
     webOrigins: ['+'],
@@ -89,6 +86,7 @@ export async function defaults(dir: Directory) {
     'view-applications',
     'view-profile',
     'manage-consent',
+    ...(vcEnabled(dir.db) ? vcRoles : []),
   ]);
   await compose(dir, accountRoles.get('manage-account')!, [accountRoles.get('manage-account-links')!]);
   await compose(dir, accountRoles.get('manage-consent')!, [accountRoles.get('view-consent')!]);

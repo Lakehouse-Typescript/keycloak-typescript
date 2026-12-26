@@ -1,3 +1,4 @@
+import { adminStore, bindAdminPermission } from '../admin-v2.js';
 import { matches } from '../admin-helpers.js';
 import { randomUUID } from 'node:crypto';
 import { Resources } from './resources.js';
@@ -45,7 +46,7 @@ export function timeValue(value: string) {
   if (!Number.isFinite(time)) fail(400, 'Invalid UTC policy timestamp');
   return time;
 }
-function parseList(value: unknown) {
+export function parseList(value: unknown) {
   if (typeof value !== 'string') return array(value);
   try {
     return array(JSON.parse(value));
@@ -70,6 +71,30 @@ export function references(policy: Policy): Ref[] {
   return key
     ? parseList(policy.config[key]).map((v) => (typeof v === 'string' ? { id: v } : (v as Ref)))
     : [];
+}
+export function detachPrincipals(server: Server, ids: Set<string>) {
+  const dropped = new Set<string>();
+  for (const policy of server.policies) {
+    const field = fields[policy.type];
+    if (!field) continue;
+    const refs = references(policy);
+    const retained = refs.filter((ref) => !ids.has(ref.id));
+    if (refs.length === retained.length) continue;
+    if (!retained.length || refs.some((ref) => ref.required && ids.has(ref.id))) dropped.add(policy.id);
+    else
+      policy.config[field] = JSON.stringify(
+        retained.map((ref) => (policy.type === 'user' || policy.type === 'client' ? ref.id : ref)),
+      );
+  }
+  // Retiring a condition must not turn a conjunction into a less restrictive grant.
+  if (!dropped.size) return;
+  let previous = 0;
+  while (previous !== dropped.size) {
+    previous = dropped.size;
+    for (const policy of server.policies)
+      if (policy.policies.some((id) => dropped.has(id))) dropped.add(policy.id);
+  }
+  server.policies = server.policies.filter((p) => !dropped.has(p.id));
 }
 export async function identityEntries(dir: Directory, type: string) {
   if (type === 'role') {
@@ -207,16 +232,19 @@ export async function savePolicy(
     ];
     if (!policy.policies.length && !current?.management) fail(400, 'A policy is required');
     if (permission(policy)) {
-      policy.resources =
+      const targets =
         current && body.resources === undefined && raw.resources === undefined
           ? current.resources
-          : [...new Set(list('resources').map((v) => resolve(server.resources, v)._id))];
+          : list('resources');
       policy.scopes =
         current && body.scopes === undefined && raw.scopes === undefined
           ? current.scopes
           : [...new Set(list('scopes').map((v) => resolve(server.scopes, v).id))];
       const resourceType = body.resourceType ?? raw.defaultResourceType;
       if (resourceType) cfg.defaultResourceType = string(resourceType, 'resourceType');
+      policy.resources = adminStore(dir, client)
+        ? await bindAdminPermission(dir, client, server, policy, targets)
+        : [...new Set(targets.map((v) => resolve(server.resources, v)._id))];
       if (type === 'resource' && !policy.resources.length && !resourceType)
         fail(400, 'Expected resources or resource type');
       if (pathType === 'scope') validateScopeBindings(server, client, policy);

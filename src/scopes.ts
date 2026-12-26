@@ -1,3 +1,16 @@
+import { vcEnabled, vcMapperTypes } from './vc-config.js';
+import {
+  type Parameter,
+  type ScopeBindings,
+  checkDefault,
+  validateParameters,
+  parameterized,
+  parametersEnabled,
+  parameterRequests,
+  resolveParameters,
+  evaluatedScope,
+  parameterClaim,
+} from './parameterized-scopes.js';
 import { dockerSettings, dockerProtocol, dockerMapper } from './docker-config.js';
 import { attributeOverride } from './ldap-validation.js';
 import { checkMapperPolicies } from './client-policies.js';
@@ -19,16 +32,20 @@ import type { Client, Data, Directory, Group, User } from './model.js';
 import { fail, found, object, scopeNames, string, strings } from './http.js';
 
 export interface Mapper {
+  parameters?: Parameter[];
+  repeatable?: boolean;
+  allowUserData?: boolean;
   id: string;
   name: string;
-  protocol: Client['protocol'];
+  protocol: Client['protocol'] | 'oid4vc';
   protocolMapper: string;
   config: Record<string, string>;
 }
 export interface ClientScope {
+  parameters?: Parameter[];
   id: string;
   name: string;
-  protocol: Client['protocol'];
+  protocol: Mapper['protocol'];
   description?: string;
   attributes: Record<string, string>;
   protocolMappers: Mapper[];
@@ -61,9 +78,15 @@ export function stringMap(raw: unknown) {
   if (entries.some(([, value]) => typeof value !== 'string')) fail(400, 'Expected string values');
   return Object.fromEntries(entries) as Record<string, string>;
 }
-function mapper(data: unknown, protocol: Client['protocol'], previous?: Mapper[]): Mapper {
+function mapper(data: unknown, protocol: Mapper['protocol'], previous?: Mapper[]): Mapper {
   const v = object(data);
   if (v.protocol && v.protocol !== protocol) fail(400, 'Mapper protocol must match its client or scope');
+  if (
+    protocol === 'oid4vc'
+      ? !vcMapperTypes.some((m) => m.id === v.protocolMapper)
+      : String(v.protocolMapper).startsWith('oid4vc-')
+  )
+    fail(400, 'Expected a matching credential mapper');
   if ((protocol === dockerProtocol) !== (v.protocolMapper === dockerMapper))
     fail(400, 'Expected a matching registry mapper');
   if (protocol === 'saml' && !string(v.protocolMapper, 'protocolMapper').startsWith('saml-'))
@@ -79,7 +102,7 @@ function mapper(data: unknown, protocol: Client['protocol'], previous?: Mapper[]
   validateNoteMapper(result);
   return result;
 }
-export function parseMappers(data: unknown, protocol: Client['protocol'], previous?: Mapper[]): Mapper[] {
+export function parseMappers(data: unknown, protocol: Mapper['protocol'], previous?: Mapper[]): Mapper[] {
   if (!Array.isArray(data)) fail(400, 'Expected protocol mappers');
   const mappers = data.map((item) => mapper(item, protocol, previous));
   checkNames(mappers);
@@ -94,7 +117,10 @@ export function scopeModel(body: Data, previous?: ClientScope): ClientScope {
   if (/\s/.test(name) || name === 'openid') fail(400, 'Invalid scope name');
   const protocol = body.protocol ?? previous?.protocol ?? 'openid-connect';
   if (
-    (protocol !== 'openid-connect' && protocol !== 'saml' && protocol !== dockerProtocol) ||
+    (protocol !== 'openid-connect' &&
+      protocol !== 'saml' &&
+      protocol !== 'oid4vc' &&
+      protocol !== dockerProtocol) ||
     (previous && previous.protocol !== protocol)
   )
     fail(400, 'Unsupported scope protocol');
@@ -115,13 +141,15 @@ export function scopeModel(body: Data, previous?: ClientScope): ClientScope {
 }
 export async function createScope(dir: Directory, body: Data) {
   const model = scopeModel(body);
+  await validateParameters(dir, model);
+  if (model.protocol === 'oid4vc' && !vcEnabled(dir.db)) fail(400, 'Unexpected protocol');
   if (model.protocol === dockerProtocol && !dockerSettings(dir.db))
     fail(400, 'Enable the Docker Registry protocol');
   await validatePairwise(dir, model);
   await dir.save('scope', model, model.name);
   return model;
 }
-export async function applyScopeNames(dir: Directory, client: Client, body: Data) {
+export async function applyScopeNames(dir: Directory, client: Client, body: Data, serviceChanged = false) {
   const defaults =
     body.defaultClientScopes !== undefined
       ? strings(body.defaultClientScopes)
@@ -132,21 +160,39 @@ export async function applyScopeNames(dir: Directory, client: Client, body: Data
       : (client.optionalClientScopes ?? []);
   if (defaults.some((s) => optional.includes(s))) fail(400, 'Scope assigned twice');
   const scopes = await dir.list('scope');
-  const existing = new Set(scopes.filter((s) => s.protocol === client.protocol).map((s) => s.name));
+  const existing = new Set(
+    scopes
+      .filter(
+        (s) =>
+          s.protocol === client.protocol ||
+          (s.protocol === 'oid4vc' && client.protocol === 'openid-connect' && vcEnabled(dir.db)),
+      )
+      .map((s) => s.name),
+  );
   if ([...defaults, ...optional].some((name) => !existing.has(name))) fail(400, 'Unknown scope');
   client.defaultClientScopes = [...new Set(defaults)];
   client.optionalClientScopes = [...new Set(optional)];
+  const service = 'service_account';
+  if (serviceChanged && client.protocol === 'openid-connect' && existing.has(service)) {
+    client.optionalClientScopes = client.optionalClientScopes.filter((name) => name !== service);
+    client.defaultClientScopes = client.defaultClientScopes.filter((name) => name !== service);
+    if (client.serviceAccountsEnabled) client.defaultClientScopes.push(service);
+  }
+  for (const s of scopes) if (client.defaultClientScopes.includes(s.name)) checkDefault(s);
   await validatePairwise(dir, client, scopes);
 }
 export async function requestedScopes(dir: Directory, client: Client, input?: string) {
   const requested = scopeNames(input);
   const defaults = client.defaultClientScopes ?? builtIns,
     optional = client.optionalClientScopes ?? [];
+  const catalog = parametersEnabled(dir.db) ? await dir.list('scope') : [];
+  const params = parameterRequests(dir, client, catalog, requested, true);
   for (const name of requested)
     if (
       name !== 'openid' &&
       !defaults.includes(name) &&
       !optional.includes(name) &&
+      !params.has(name) &&
       !(isOrganizationScope(name) && optional.includes('organization'))
     )
       fail(400, 'Invalid scopes: ' + input?.replace(/[\u0000-\u001f\u007f]/g, ''), 'invalid_scope');
@@ -207,6 +253,7 @@ export async function effective(
   organizationId: string | null,
   audiences?: string[],
   restrictedScopes?: ReadonlySet<string>,
+  bound?: ScopeBindings,
 ) {
   const names = scope.split(' ');
   const defaults = client.defaultClientScopes ?? builtIns;
@@ -223,12 +270,25 @@ export async function effective(
     linked.includes('organization') && (!allowed || allowed.has('organization'))
       ? await resolveOrganizations(dir, user, names, organizationId)
       : [];
-  const selected = catalog.filter(
-    (s) =>
-      (!allowed || allowed.has(s.name)) &&
-      linked.includes(s.name) &&
-      (names.includes(s.name) || (s.name === 'organization' && organizations.length > 0)),
+  const requests = parameterRequests(
+    dir,
+    client,
+    catalog,
+    names.filter((n) => !allowed || allowed.has(n)),
   );
+  const { groups, bindings } = await resolveParameters(dir, user, requests, bound);
+  const selected = catalog
+    .filter((s) => !parameterized(s))
+    .filter(
+      (s) =>
+        (!allowed || allowed.has(s.name)) &&
+        linked.includes(s.name) &&
+        (names.includes(s.name) || (s.name === 'organization' && organizations.length > 0)),
+    );
+  for (const s of catalog) {
+    const values = groups.get(s.id);
+    if (values) selected.push(evaluatedScope(s, values));
+  }
   const active = await permittedScopes(dir, selected, user, audiences);
   const visible = new Set(
     active.filter((s) => s.attributes['include.in.token.scope'] !== 'false').map((s) => s.name),
@@ -240,7 +300,11 @@ export async function effective(
       ? client.protocolMappers
       : client.protocolMappers.filter(isPairwise);
   return {
-    mappers: [...direct, ...active.flatMap((s) => s.protocolMappers)],
+    bindings,
+    mappers: [
+      ...direct,
+      ...active.filter((s) => s.protocol === client.protocol).flatMap((s) => s.protocolMappers),
+    ],
     active,
     organizations,
     visible: names
@@ -248,6 +312,7 @@ export async function effective(
         (s) =>
           s === 'openid' ||
           visible.has(s) ||
+          (bindings[s] !== undefined && visible.has(requests.get(s)!.scope.name)) ||
           (visible.has('organization') &&
             s.startsWith('organization:') &&
             organizations.some((o) => s === 'organization:*' || s === 'organization:' + o.alias)),
@@ -293,7 +358,8 @@ export async function mappedClaims(
   sources = attributeSources(dir, user),
 ) {
   const result: Data = Object.create(null);
-  for (const { config: c, protocolMapper: type } of mappers) {
+  for (const mapper of mappers) {
+    const { config: c, protocolMapper: type } = mapper;
     if (!includeClaim(c, target)) continue;
     if (type === 'oidc-full-name-mapper') {
       const name = [user.firstName, user.lastName].filter(Boolean).join(' ');
@@ -315,6 +381,7 @@ export async function mappedClaims(
     const claim = c['claim.name'];
     if (!claim) continue;
     let value: unknown;
+    if (mapper.parameters && target !== 'userinfo') value = await parameterClaim(dir, user, mapper);
     if (type === 'oidc-organization-membership-mapper') {
       const groupMapper = mappers.find(
         (m) =>
@@ -420,7 +487,14 @@ export async function assignments(
 export async function changeScope(dir: Directory, scope: ClientScope, body?: Data) {
   const updated = body ? scopeModel(body, scope) : undefined;
   if (updated) {
+    await validateParameters(dir, updated, scope);
     await validatePairwise(dir, updated, undefined, scope.name);
+    if (
+      parameterized(scope) !== parameterized(updated) ||
+      scope.attributes['parameterized.scope.type'] !== updated.attributes['parameterized.scope.type']
+    ) {
+      await dir.db('consent_scopes').where({ scope_id: scope.id }).del();
+    }
     await dir.update('scope', updated, updated.name);
   } else await dir.table('scope').where({ id: scope.id }).del();
   if (scope.name === updated?.name) return;
@@ -431,6 +505,26 @@ export async function changeScope(dir: Directory, scope: ClientScope, body?: Dat
       c[field] = names.flatMap((n) => (n === scope.name ? (updated ? [updated.name] : []) : [n]));
     }
     await dir.update('client', c, c.clientId);
+  }
+}
+
+export async function seedApplicationScopes(dir: Directory) {
+  for (const [name, description] of [
+    ['microprofile-jwt', 'Microprofile - JWT built-in scope'],
+    ['service_account', 'Specific scope for a client enabled for service accounts'],
+  ] as const) {
+    if (await dir.byName('scope', name)) continue;
+    const optional = name === 'microprofile-jwt';
+    const scope = await createScope(dir, {
+      name,
+      description,
+      attributes: {
+        'include.in.token.scope': String(optional),
+        'display.on.consent.screen': 'false',
+      },
+      protocolMappers: builtinMappers(name),
+    });
+    if (optional) await dir.db('realm_assignments').insert({ target: scope.id, assignment: 'optional' });
   }
 }
 

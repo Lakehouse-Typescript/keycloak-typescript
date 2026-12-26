@@ -65,7 +65,7 @@ test('The account views enforce realm membership and live account roles for read
   admin.setConfig({ realmName: realm });
   const roles = await admin.users.listRealmRoleMappings({ id });
   await admin.users.delRealmRoleMappings({ id, roles });
-  for (const suffix of ['', '/devices']) assert.equal((await api(app, current, suffix)).status, 403);
+  for (const suffix of ['', '/devices']) assert.equal((await api(app, current, suffix)).status, 401);
   const [account] = await admin.clients.find({ clientId: 'account' });
   const view = await admin.clients.findRole({ id: account.id, roleName: 'view-profile' });
   await admin.users.addClientRoleMappings({ id, clientUniqueId: account.id, roles: [view] });

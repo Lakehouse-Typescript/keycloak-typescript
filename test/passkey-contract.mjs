@@ -3,7 +3,7 @@ import { usernameFirst } from './username-first-flow.mjs';
 import { createServer as httpServer } from 'node:http';
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
@@ -11,10 +11,10 @@ import { once } from 'node:events';
 import { chromium } from 'playwright-core';
 import Admin from '@keycloak/keycloak-admin-client';
 import * as oidc from 'openid-client';
-import { createKeycloakServer } from '../dist/index.js';
+import { migrateRealms, createKeycloakServer } from '../dist/index.js';
 import { authenticateMaster, tenant } from './fixture.mjs';
 
-export async function passkeyContract(env, onOrigin = () => {}) {
+export async function passkeyContract(env, onOrigin = () => {}, migrate) {
   const { REFERENCE_URL, REFERENCE_USER, REFERENCE_PASSWORD } = env;
   if (REFERENCE_URL && new URL(REFERENCE_URL).hostname !== 'localhost')
     throw Error('Use a localhost reference origin for WebAuthn');
@@ -90,15 +90,53 @@ export async function passkeyContract(env, onOrigin = () => {}) {
     await admin.clients.create({ clientId, publicClient: true, redirectUris: [redirect_uri] });
     await admin.users.update({ id }, { requiredActions: ['webauthn-register-passwordless'] });
     const issuer = new URL(baseUrl + '/realms/' + realm);
-    const config = await oidc.discovery(
-      issuer,
-      clientId,
-      { token_endpoint_auth_method: 'none' },
-      oidc.None(),
-      {
+    const discover = () =>
+      oidc.discovery(issuer, clientId, { token_endpoint_auth_method: 'none' }, oidc.None(), {
         execute: [oidc.allowInsecureRequests],
-      },
-    );
+      });
+    let config = await discover();
+    async function moveRealm(kind) {
+      if (!server || !migrate) return;
+      await server.close();
+      server = undefined;
+      const file = join(temp, kind + '.json');
+      await migrateRealms(options, { action: 'export', options: { realm, file } });
+      const source = JSON.parse(await readFile(file, 'utf8'));
+      const snapshot = (rep) =>
+        JSON.parse(
+          rep.users.find((u) => u.id === id).credentials.find((c) => c.type === kind).credentialData,
+        );
+      const data = snapshot(source);
+      assert.equal(
+        kind === 'webauthn' ? source.webAuthnPolicyRpId : source.webAuthnPolicyPasswordlessRpId,
+        'localhost',
+      );
+      let verified = false;
+      const verify = async () => {
+        config = await discover();
+        await page.context().clearCookies();
+        const finish = await authorize();
+        if (kind === 'webauthn') {
+          await page.locator('#username').fill('alice');
+          await page.locator('#password').fill(password);
+          await page.locator('#kc-login').click();
+        }
+        await page.locator('#authenticateWebAuthnButton').click();
+        await finish();
+        verified = true;
+        console.log('Java verified ' + kind + ' sign-in');
+      };
+      const restored = await migrate({ file, realm, kind, issuer, verify });
+      await migrateRealms(options, { action: 'import', options: { file: restored } });
+      await migrateRealms(options, { action: 'export', options: { realm, file } });
+      const after = snapshot(JSON.parse(await readFile(file, 'utf8')));
+      if (verified) assert.ok(after.counter > data.counter);
+      else assert.equal(after.counter, data.counter);
+      assert.deepEqual(after, { ...data, counter: after.counter });
+      await start();
+      config = await discover();
+      console.log('Restored ' + kind + ' registration, counter and RP ID');
+    }
     browser = await chromium.launch({
       executablePath: process.env.CHROME_PATH ?? '/usr/bin/google-chrome',
       headless: true,
@@ -186,7 +224,8 @@ export async function passkeyContract(env, onOrigin = () => {}) {
         (await admin.users.getCredentials({ id })).map((c) => c.type),
         ['webauthn-passwordless'],
       );
-      if (server) {
+      if (migrate) await moveRealm('webauthn-passwordless');
+      else if (server) {
         await server.close();
         server = undefined;
         await start();
@@ -200,6 +239,16 @@ export async function passkeyContract(env, onOrigin = () => {}) {
       });
       assert.equal(credentials.status, 200);
       const types = await credentials.json();
+      const passwordSetup = types.find((t) => t.type === 'password');
+      assert.equal(passwordSetup.createAction, 'UPDATE_PASSWORD');
+      assert.equal(passwordSetup.updateAction, undefined);
+      if (!REFERENCE_URL) {
+        const last = await fetch(issuer + '/account/credentials/' + stored.id, {
+          method: 'DELETE',
+          headers: { authorization: 'Bearer ' + result.access_token },
+        });
+        assert.equal(last.status, 400);
+      }
       const passkeys = types.find((t) => t.type === 'webauthn-passwordless');
       assert.equal(passkeys?.createAction, 'webauthn-register-passwordless');
       assert.equal(passkeys.userCredentialMetadatas[0].credential.id, stored.id);
@@ -284,6 +333,7 @@ export async function passkeyContract(env, onOrigin = () => {}) {
       await flows.updateExecution({ flow }, { ...execution, requirement: 'ALTERNATIVE' });
       await admin.realms.update({ realm }, { browserFlow: flow });
       await page.context().clearCookies();
+      await moveRealm('webauthn');
       const signinFactor = await authorize();
       await page.locator('#username').fill('alice');
       await page.locator('#password').fill(password);
@@ -305,7 +355,7 @@ export async function passkeyContract(env, onOrigin = () => {}) {
     callback.close();
     await browser?.close();
     try {
-      if (created) await admin.realms.del({ realm });
+      if (created && (server || REFERENCE_URL)) await admin.realms.del({ realm });
     } finally {
       await server?.close();
       await rm(temp, { recursive: true, force: true });

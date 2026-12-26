@@ -1,3 +1,5 @@
+import { vcEnabled, naturalPersonScopes } from './vc-config.js';
+import { adminStore, detachAdminResources } from './admin-v2.js';
 import { seedAdminClients } from './admin-client.js';
 import { dockerSettings, dockerProtocol, dockerBuiltin, dockerAlias } from './docker-config.js';
 import { federation, federated, saveMapping } from './federated-config.js';
@@ -35,7 +37,7 @@ import { cibaSettings, validateCiba, type cibaDefaults } from './ciba-config.js'
 import { validateClientKeys } from './client-keys.js';
 import { configure, removeOwnedResources } from './authz/store.js';
 import { smtpSettings, publicSmtp } from './mail.js';
-import { parsePasswordPolicy } from './password-policy.js';
+import { validatePasswordLists, parsePasswordPolicy, passwordHashPolicy } from './password-policy.js';
 import {
   seedAuthentication,
   brokerFlowAlias,
@@ -53,7 +55,7 @@ import { localeName } from './localization.js';
 import { verifyOtp } from './otp.js';
 import { requestMetrics } from './metrics.js';
 import {
-  passwordStrength,
+  refreshPassword,
   adminPassword,
   storePassword,
   userPassword,
@@ -67,13 +69,14 @@ import {
   createScope,
   seedOrganizationScope,
   seedOfflineScope,
+  seedApplicationScopes,
   seedSamlScope,
   parseMappers,
   type ClientScope,
   type Mapper,
 } from './scopes.js';
 import { randomUUID } from 'node:crypto';
-import { verify } from '@node-rs/argon2';
+import { passwordParameters, passwordHash, verifyPassword } from './password-hash.js';
 import { realmKeys, renewCertificates, signatureAlgorithms, type RealmKeys } from './realm-keys.js';
 import type { DB } from './database.js';
 import { fail, found, GrantError, now, object, string, strings } from './http.js';
@@ -90,6 +93,8 @@ export interface Realm extends EventSettings, WebAuthnSettings, ClientPolicySett
   id: string;
   realm: string;
   enabled: boolean;
+  adminPermissionsEnabled: boolean;
+  adminPermissionsClient?: { id: string; clientId: string };
   displayName?: string;
   revokeRefreshToken: boolean;
   refreshTokenMaxReuse: number;
@@ -117,6 +122,7 @@ export interface Realm extends EventSettings, WebAuthnSettings, ClientPolicySett
   defaultLocale?: string;
   userManagedAccessAllowed: boolean;
   organizationsEnabled: boolean;
+  verifiableCredentialsEnabled: boolean;
   browserFlow: string;
   directGrantFlow: string;
   registrationFlow: string;
@@ -270,6 +276,7 @@ export function realmSettings(body: Data, previous?: Realm) {
   }
   const settings = {
     enabled: false,
+    adminPermissionsEnabled: false,
     notBefore: 0,
     revokeRefreshToken: false,
     defaultSignatureAlgorithm: 'RS256',
@@ -309,6 +316,7 @@ export function realmSettings(body: Data, previous?: Realm) {
     supportedLocales: [] as string[],
     userManagedAccessAllowed: false,
     organizationsEnabled: false,
+    verifiableCredentialsEnabled: false,
     browserFlow: 'browser',
     directGrantFlow: 'direct grant',
     registrationFlow: 'registration',
@@ -338,6 +346,7 @@ export function realmSettings(body: Data, previous?: Realm) {
     ...flags(
       body,
       'enabled',
+      'adminPermissionsEnabled',
       'bruteForceProtected',
       'otpPolicyCodeReusable',
       'revokeRefreshToken',
@@ -347,6 +356,7 @@ export function realmSettings(body: Data, previous?: Realm) {
       'internationalizationEnabled',
       'userManagedAccessAllowed',
       'organizationsEnabled',
+      'verifiableCredentialsEnabled',
       'registrationAllowed',
       'editUsernameAllowed',
       'registrationEmailAsUsername',
@@ -471,7 +481,7 @@ export async function realmByName(db: DB, name: string, lock = false): Promise<R
     return realm;
   }
 }
-interface ClientUpdater {
+export interface ClientUpdater {
   userId: string | undefined;
   host: SourceHost;
 }
@@ -479,6 +489,7 @@ interface ClientWriteOptions {
   generatedId?: string | undefined;
   source?: UpdateSource;
   registration?: Data;
+  preserveScopeAssignments?: boolean;
 }
 export class Directory {
   constructor(
@@ -538,11 +549,17 @@ export class Directory {
         email: 'username' in data ? (data.email?.toLowerCase() ?? null) : null,
       });
   }
-  async user(body: Data, existing?: User, serviceAccountClientId?: string, federationLink?: string) {
+  async user(
+    body: Data,
+    existing?: User,
+    serviceAccountClientId?: string,
+    federationLink?: string,
+    imported?: { id?: string; createdTimestamp?: number },
+  ) {
     const username = string(body.username ?? existing?.username, 'username').toLowerCase();
     const user: User = {
-      id: randomUUID(),
-      createdTimestamp: Date.now(),
+      id: imported?.id ?? randomUUID(),
+      createdTimestamp: imported?.createdTimestamp ?? Date.now(),
       enabled: false,
       emailVerified: false,
       requiredActions: [],
@@ -579,13 +596,13 @@ export class Directory {
       if (credential) await storePassword(this.db, user.id, credential);
       if (credential) await this.logout(user.id);
     } else {
-      if (!serviceAccountClientId)
+      if (!serviceAccountClientId && (!imported || body.requiredActions == null))
         user.requiredActions = [...new Set([...user.requiredActions, ...(await defaultActions(this))])];
       await this.save('user', user, username);
       if (credential) await storePassword(this.db, user.id, credential);
       for (const group of await this.assigned('group', 'group')) await this.link(user.id, group.id);
       if (this.realm.defaultRole) await this.link(user.id, this.realm.defaultRole.id);
-      if (!serviceAccountClientId) await signal(this, 'user-created', user.id);
+      if (!serviceAccountClientId && !imported) await signal(this, 'user-created', user.id);
     }
     return user;
   }
@@ -674,10 +691,18 @@ export class Directory {
     const limits: SessionLimit[] = [];
     const passwordMatches =
       directoryMatch ||
-      (await verify(passwordRow?.type === 'password' ? passwordRow.secret : dummy, password));
+      (await verifyPassword(passwordRow?.type === 'password' ? passwordRow.secret : dummy, password));
     if (!row && direct) throw new GrantError('Invalid user credentials', 'user_not_found');
-    if (passwordRow?.type === 'password')
-      requestMetrics()?.password(this.realm.realm, passwordMatches, passwordStrength);
+    const policy = passwordHashPolicy(this.realm.passwordPolicy);
+    const parameters =
+      passwordRow?.type === 'password' ? passwordParameters(passwordRow.secret, policy) : undefined;
+    if (parameters)
+      requestMetrics()?.password(
+        this.realm.realm,
+        passwordMatches,
+        parameters.algorithm,
+        parameters.strength,
+      );
     const candidate: User | undefined =
       refreshImport && passwordMatches && passwordRow
         ? await refreshImport(passwordRow.id)
@@ -706,6 +731,10 @@ export class Directory {
         )));
     if (tracked) await this.recordAttempt(row.id, ip, !!match);
     if (!match || !passwordRow) return;
+    if (parameters?.refresh) {
+      const encoded = await passwordHash(password, policy, parameters.memory);
+      await refreshPassword(this.db, this.realm, passwordRow, encoded);
+    }
     const current = await this.table('user')
       .where({ id: row.id })
       .whereIn('id', this.db('credentials').select('user_id').where({ id: passwordRow.id }))
@@ -733,6 +762,7 @@ export class Directory {
     return (await this.clientWithPolicies(body, existing, options)).client;
   }
   async clientWithPolicies(body: Data, existing?: Client, options: ClientWriteOptions = {}) {
+    if (existing && adminStore(this, existing)) fail(403, 'Protected administrative client');
     if (options.registration && (existing?.type || body.type != null))
       fail(400, 'Manage typed clients through the administration API');
     body = typedInput(this.realm, body, existing);
@@ -876,7 +906,8 @@ export class Directory {
       ? await applyClientPolicies(this, c, options.source, body, existing, options.registration)
       : [];
     if (protocol === 'openid-connect') validateCiba(c, this.realm);
-    await applyScopeNames(this, c, body);
+    const serviceChanged = c.serviceAccountsEnabled !== (existing?.serviceAccountsEnabled ?? false);
+    await applyScopeNames(this, c, body, serviceChanged && !options.preserveScopeAssignments);
     if (
       !(federation(this.db).federated && c.clientAuthenticatorType === federated) &&
       !['client-secret', 'client-jwt', 'client-secret-jwt', 'client-x509'].includes(
@@ -925,6 +956,7 @@ export class Directory {
   }
   async deleteUsers(ids: string[]) {
     if (!ids.length) return;
+    await detachAdminResources(this, ids);
     await removeOwnedResources(this, new Set(ids));
     for (let start = 0; start < ids.length; start += 500)
       await this.table('user')
@@ -1075,6 +1107,8 @@ export async function createRealm(
   if (!/^[\w.-]+$/.test(name) || ['.', '..'].includes(name)) fail(400, 'Invalid realm name');
   const id = randomUUID(),
     settings = realmSettings(body);
+  if (!vcEnabled(db)) settings.verifiableCredentialsEnabled = false;
+  await validatePasswordLists(db, settings.passwordPolicy);
   Object.assign(settings.attributes, importedTypes(body, typesEnabled).attributes);
   const key = initial ?? (await realmKeys(name));
   await db('realms').insert({ id, name, settings: JSON.stringify(settings), signing: JSON.stringify(key) });
@@ -1113,7 +1147,9 @@ export async function createRealm(
   }
   await seedOrganizationScope(dir);
   await seedOfflineScope(dir);
+  await seedApplicationScopes(dir);
   await seedSamlScope(dir);
+  if (vcEnabled(db)) for (const scope of naturalPersonScopes()) await createScope(dir, scope);
   await dir.client({
     clientId: 'admin-cli',
     name: '${client_admin-cli}',

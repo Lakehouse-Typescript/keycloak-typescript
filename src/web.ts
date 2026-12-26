@@ -36,6 +36,20 @@ export function cors(req: FastifyRequest, reply: FastifyReply, client: Client) {
     });
   }
 }
+function allowedMethods(path: string) {
+  path = path.replace(/^account\/v1alpha1(?=\/|$)/, 'account');
+  if (/^account\/credentials\/[^/]+\/label\/?$/.test(path)) return 'PUT, OPTIONS';
+  if (/^account\/resources\/[^/]+\/permissions\/?$/.test(path)) return 'GET, PUT, OPTIONS';
+  if (/^account\/applications\/.+\/consent$/.test(path)) return 'GET, POST, PUT, DELETE, OPTIONS';
+  if (/^account\/sessions\/?$/.test(path)) return 'GET, DELETE, OPTIONS';
+  if (/^account\/(?:credentials|sessions\/devices)\/?$/.test(path)) return 'GET, OPTIONS';
+  if (
+    /^account\/(?:credentials|sessions)\/[^/]+\/?$/.test(path) ||
+    /^account\/applications\/.+\/sessions$/.test(path)
+  )
+    return 'DELETE, OPTIONS';
+  return 'GET, POST, OPTIONS';
+}
 export async function preflight(req: FastifyRequest, reply: FastifyReply, tokens: Tokens, path: string) {
   const origin = req.headers.origin;
   if (!origin || !(await tokens.dir.list('client')).some((c) => allowOrigin(c, origin)))
@@ -44,18 +58,7 @@ export async function preflight(req: FastifyRequest, reply: FastifyReply, tokens
     'access-control-allow-origin': origin,
     'access-control-allow-credentials': 'true',
     vary: 'Origin',
-    'access-control-allow-methods': /^account\/resources\/[^/]+\/permissions\/?$/.test(path)
-      ? 'GET, PUT, OPTIONS'
-      : /^account\/applications\/.+\/consent$/.test(path)
-        ? 'GET, POST, PUT, DELETE, OPTIONS'
-        : /^account\/sessions\/?$/.test(path)
-          ? 'GET, DELETE, OPTIONS'
-          : /^account\/sessions\/devices\/?$/.test(path)
-            ? 'GET, OPTIONS'
-            : /^account\/applications\/.+\/sessions$/.test(path) ||
-                /^account\/sessions(?:\/[^/]*)?$/.test(path)
-              ? 'DELETE, OPTIONS'
-              : 'GET, POST, OPTIONS',
+    'access-control-allow-methods': allowedMethods(path),
     'access-control-allow-headers': 'Authorization, Content-Type, Accept, DPoP',
     'access-control-max-age': '600',
   });

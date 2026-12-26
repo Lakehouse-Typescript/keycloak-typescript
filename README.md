@@ -28,7 +28,7 @@ unset admin_password
 
 Open the [admin console](http://127.0.0.1:8080/admin/master/console/) and sign in as `admin`. Create a realm for your application. Open the [account console](http://127.0.0.1:8080/realms/master/account/) to edit your administrator profile.
 
-The CLI keeps the SQLite database in `data/keycloak.sqlite`. On subsequent runs, use `npm start`. Bootstrap credentials apply only when creating the master realm.
+The CLI keeps the SQLite database in `data/keycloak.sqlite`. See [offline migration](#move-realms-and-users-offline) for realm files and startup import. On subsequent runs, use `npm start`. Bootstrap credentials apply only when creating the master realm.
 
 For a server with just the HTTP APIs and sign-in forms, use `npm run build` in place of the console installation step. The CLI loads the consoles whenever their asset directory is present.
 
@@ -43,6 +43,49 @@ curl --fail http://127.0.0.1:8080/realms/master/.well-known/openid-configuration
 For a command-line client, enable OAuth 2.0 Device Authorization Grant. The CLI can display a short code and a verification URL so the user can approve access in a browser.
 
 For an automated example, [the client workflow](test/contract.mjs) provisions a realm, assigns roles through a group, verifies signed tokens, refreshes the session and signs out. [The browser workflow](scripts/browser.mjs) uses the official JavaScript adapter with a separate application origin.
+
+### Authorize a client for the Admin REST API
+
+The built-in `admin-cli` and `security-admin-console` clients receive lightweight access tokens by default. Their `kc-admin-api` scope adds the issuing realm's admin URL to the signed audience. For example, a token issued by `https://login.example.org/realms/teams` targets `https://login.example.org/admin/realms/teams`.
+
+**Upgrade change.** Custom administration clients now need the `kc-admin-api` scope and its audience. Add the scope as a default for dedicated automation. For a client that also runs ordinary application tasks, assign it as optional and request `scope=kc-admin-api` when administering the realm. Request a fresh token after assigning the scope.
+
+This example grants an existing service account read access to users. Run it with an authenticated admin client in the target realm. The `directory-reader` client has service accounts enabled and **Full scope allowed** turned off.
+
+```js
+const [reader] = await admin.clients.find({ clientId: 'directory-reader' });
+const [management] = await admin.clients.find({ clientId: 'realm-management' });
+const audience = (await admin.clientScopes.find()).find(scope => scope.name === 'kc-admin-api');
+const service = await admin.clients.getServiceAccountUser({ id: reader.id });
+const viewUsers = await admin.clients.findRole({ id: management.id, roleName: 'view-users' });
+
+await admin.clients.addDefaultClientScope({ id: reader.id, clientScopeId: audience.id });
+await admin.clients.addClientScopeMappings({ id: reader.id, client: management.id }, [viewUsers]);
+await admin.users.addClientRoleMappings({
+  id: service.id,
+  clientUniqueId: management.id,
+  roles: [viewUsers],
+});
+```
+
+Use a client credentials grant to obtain the token, then call `GET /admin/realms/teams/users`. A 401 response calls for checking the issuer, token lifetime, audience and scope. For a 403 response, check both the service account's roles and the client's role scope mappings.
+
+Applications that read user claims can use their own OpenID Connect client. To keep full access tokens on a built-in admin client, set its `client.use.lightweight.access.token.enabled` attribute to `"false"`. See [admin token compatibility](docs/compatibility.md#admin-api-tokens) for migration and verification details.
+
+### Request MicroProfile JWT claims
+
+New OpenID Connect clients can request `scope=openid microprofile-jwt`. In the Admin Console, add **microprofile-jwt** as an optional client scope to give an existing client the same choice.
+
+| Claim | Example | Source |
+| --- | --- | --- |
+| `upn` | `"alice"` | Username |
+| `groups` | `["researcher", "reviewer"]` | Realm roles available to the client, including roles inherited through group membership |
+
+Use **Full scope allowed** and the client's role scope mappings to control which roles reach the application. With lightweight access tokens, read these claims from the ID token, UserInfo or token introspection.
+
+Enabling a service account adds the **service_account** default scope. A client credentials grant can then include `client_id`, `clientHost` and `clientAddress` in regular access tokens and ID tokens. Both address fields use the request IP seen by the server. Review this scope when deciding which applications receive connection details. Upgrades preserve existing client scope assignments.
+
+See [scope compatibility](docs/compatibility.md#microprofile-jwt-and-service-account-scopes) for refresh behavior and comparison commands.
 
 ### Approve sign-in on another device
 
@@ -808,6 +851,43 @@ const example = await admin.clients.evaluateGenerateAccessToken({
 
 A scope with role mappings contributes claims when the user has at least one matching role. This includes inherited roles. New realms provide optional `phone` and `address` scopes. Existing realms keep their assigned scopes and previously exposed profile fields during the mapper upgrade.
 
+### Ask for access to specific projects
+
+Enable the Keycloak preview feature with `KC_FEATURES=parameterized-scopes` or pass `features: ['parameterized-scopes']` to `createKeycloakServer`. A parameterized scope lets one client request a particular value, such as `project:blue`.
+
+This example assumes an authenticated admin client, an existing OpenID Connect client with consent enabled and its internal ID in `clientId`.
+
+```js
+const project = await admin.clientScopes.create({
+  name: 'project',
+  protocol: 'openid-connect',
+  attributes: {
+    'is.parameterized.scope': 'true',
+    'parameterized.scope.type': 'custom',
+    'parameterized.scope.regexp': '[a-z]{2,20}',
+    'include.in.token.scope': 'true',
+    'display.on.consent.screen': 'true',
+    'consent.screen.text': 'Read project {0}',
+  },
+  protocolMappers: [{
+    name: 'Projects',
+    protocol: 'openid-connect',
+    protocolMapper: 'oidc-parameterized-scope-mapper',
+    config: {
+      'claim.name': 'projects',
+      'jsonType.label': 'String',
+      'access.token.claim': 'true',
+      'introspection.token.claim': 'true',
+    },
+  }],
+});
+await admin.clients.addOptionalClientScope({ id: clientId, clientScopeId: project.id });
+```
+
+Request `scope=openid project:blue` at sign-in. The user sees **Read project blue** and the application receives `"projects": ["blue"]` in its regular access token. A later request for `openid project:blue project:red` prompts for red separately. Check project membership in the application before returning data. The claim records which values the client requested and the user approved.
+
+See [parameter types and consent](docs/compatibility.md#parameterized-client-scopes) for supported types, mapper behavior and refresh checks.
+
 ### Request individual claims during sign-in
 
 Add the **Claims parameter Token** mapper to an application or a client scope. Turn on **Add to ID token** and **Add to userinfo**. For an application with only the `basic` default scope, this request places the given name in the ID token and the email address in UserInfo.
@@ -1019,6 +1099,10 @@ For API access, send `Accept: application/json` and a bearer token with `view-pr
 Session timestamps use Unix seconds. The `current` flag identifies the session used to call the API. Device labels come from the browser header at sign-in. Treat them as a display aid. Several devices can share the same operating system and version.
 
 **Linked sessions.** A browser that requests offline access during an existing sign-in shares its public session ID with the offline grant. Explicitly ending the offline session also closes that browser sign-in. This applies even when calling `DELETE /sessions` from the linked browser. Ordinary browser sign-out preserves offline access.
+
+### Manage verifiable credential grants
+
+Enable `KC_FEATURES=oid4vc-vci` and set `verifiableCredentialsEnabled: true` on the realm. Administrators can grant a credential scope and refresh the stored profile snapshot. Users can review and revoke their grants in **Verifiable credentials** in the Account Console. See the [API, privacy and transfer guide](docs/compatibility.md#verifiable-credential-management) for the supported operations and current wallet integration scope.
 
 ## Suspend an application or a realm
 
@@ -1383,6 +1467,35 @@ const next = await admin.components.create({
 Once applications have refreshed their JWKS and SAML metadata, activate the new provider. Confirm its key ID in **Keys list**. Set the previous provider to passive by turning **Active** off and leaving **Enabled** on. After its tokens expire and relying parties have refreshed their caches, disable or delete it. The [rotation workflow](test/key-contract.mjs) exercises each step and checks the resulting signatures.
 
 Refresh tokens use a separate HS512 provider. Keep the previous HMAC provider enabled while sessions still need it. Store database backups with the same protection as the signing keys.
+
+## Give a reviewer access to one user
+
+Fine-grained admin permissions V2 are available by default. Turn them on for a development realm and use the realm's `admin-permissions` client to create a policy. In this example, `reviewerId` identifies the person who can read the account, and `subjectId` identifies the account they can read. Both users belong to the current realm.
+
+```js
+await admin.realms.update({ realm }, { adminPermissionsEnabled: true });
+const { adminPermissionsClient } = await admin.realms.findOne({ realm });
+const { id } = adminPermissionsClient;
+const reviewer = await admin.clients.createPolicy(
+  { id, type: 'user' },
+  { name: 'Account reviewer', type: 'user', users: [reviewerId] },
+);
+const permission = await admin.clients.createPermission(
+  { id, type: 'scope' },
+  {
+    name: 'Read one account',
+    type: 'scope',
+    resourceType: 'Users',
+    resources: [subjectId],
+    scopes: ['view'],
+    policies: [reviewer.id],
+  },
+);
+```
+
+The reviewer can now read that user by ID. Add the `realm-management` client's `query-users` role to let the reviewer search the directory. The server filters results and counts to the accounts they can view. An empty `resources` list applies a permission to **every resource of the selected type**.
+
+To pause delegated access, update the realm with `{ adminPermissionsEnabled: false }`. The realm keeps its policies for reuse. The [V2 guide](docs/compatibility.md#fine-grained-admin-permissions-v2) covers delegation scopes, transfer and verification.
 
 ## Delegate administration of one client
 
@@ -2130,6 +2243,16 @@ The same password rules apply to new credentials, administrator resets and brows
   "passwordPolicy": "length(15) and notContainsUsername and notEmail"
 }
 ```
+
+New passwords use Argon2id by default. Set `hashAlgorithm` and `hashIterations` to select a realm policy. Existing users keep their passwords. After successful verification the server updates the stored hash while preserving the credential's ID, label and original creation date.
+
+```json
+{
+  "passwordPolicy": "length(15) and hashAlgorithm(argon2) and hashIterations(-1)"
+}
+```
+
+Use `regexPattern(...)` to match the entire password with an RE2-compatible expression. To exclude listed values, put a UTF-8 file with one entry per line in `data/password-blacklists` and add `passwordBlacklist(team.txt)` to the policy. The server also reads Keycloak-generated `.bloom` files. Place the same files on every server and migration host before applying the policy. See [provider defaults, migration and list settings](docs/compatibility.md#password-hashing-and-denylists).
 
 Password history and expiration are opt-in realm settings. The following policy prevents reuse of the current password and the last two passwords. It also protects every password created within the past 30 days and requires a change after 90 days.
 
@@ -2905,6 +3028,46 @@ await admin.organizations.updateIdentityProviderLink(link, {
 
 Give administrators both `manage-organizations` and `manage-identity-providers` to edit links. Provider reads mask the client secret. Supply a fresh secret when changing the client ID, authentication method or destination settings.
 
+## Move realms and users offline
+
+Stop the servers using the source and destination databases, and take a database backup before replacing any realm. Use a dedicated private directory for each export. Offline files include password hashes, OTP keys, recovery code hashes and client credentials. Keep them encrypted in transit and at rest.
+
+The following commands move one realm between two SQLite files. Set `KC_DB` and `KC_DB_URL` for PostgreSQL or MySQL. From a source checkout you can run `node dist/cli.js` in place of `keycloak` after building.
+
+```sh
+KC_DB_URL=data/source.sqlite keycloak export --realm workspace --dir data/transfer --users-per-file 50
+KC_DB_URL=data/destination.sqlite keycloak import --dir data/transfer --override false
+```
+
+The first command writes `workspace-realm.json` and numbered files such as `workspace-users-0.json`. The second preserves any existing destination realm. **Offline import replaces matching realms by default.** Set `--override false` to keep them. Each operation prints a JSON summary with the processed and skipped realms and the user count.
+
+For a single JSON document, use `keycloak export --realm workspace --file data/workspace.json` and `keycloak import --file data/workspace.json --override false`. Omitting `--realm` exports all realms, including `master`. The file contains an array when exporting all realms.
+
+| Directory option | Output |
+| --- | --- |
+| `--users different_files` | Numbered user files, 50 users each by default |
+| `--users same_file` | A separate user file per populated realm |
+| `--users realm_file` | Users inside the realm file |
+| `--users skip` | Realm configuration with user records and memberships omitted |
+
+To seed realms at startup, put JSON files in `data/import` or set `KC_IMPORT_DIR`, then run `keycloak start --import-realm`. Startup always preserves existing realms. Supply bootstrap settings on the first start when the import leaves `master` to be created locally.
+
+An embedded application can use the same importer before starting a server.
+
+```ts
+import { migrateRealms } from 'keycloak-protocol';
+
+const result = await migrateRealms(
+  { storage: { type: 'sqlite', filename: 'data/destination.sqlite' } },
+  { action: 'import', options: { dir: 'data/transfer', override: false } },
+);
+console.log(result.realms, result.skipped, result.users);
+```
+
+Passkeys and security keys keep their original relying party ID. For Java files with an empty relying party policy, supply the original origin through `KC_HOSTNAME`. Recovery sets keep their next unused code number. Regenerate older TypeScript sets tied to a local credential ID before export.
+
+The [migration guide](docs/compatibility.md#offline-realm-files) describes supported credentials, organization data and restore checks. For configuration with masked credentials, use the administration API below.
+
 ## Move realm configuration
 
 Use the official admin client to export settings from one server and create the realm on another. Select clients and groups explicitly to include their roles and mappings.
@@ -3072,7 +3235,7 @@ By default the application serves health checks and metrics are off. Enabling me
 | `KC_BOOTSTRAP_ADMIN_USERNAME` | Initial master administrator | Supplied at first boot |
 | `KC_BOOTSTRAP_ADMIN_PASSWORD` | Initial password | Supplied at first boot |
 
-Use a dedicated database for this implementation's schema. Choose a stable public HTTPS origin for deployments behind a TLS proxy and restrict the listener to the proxy network. Protect the database and backups as key material. They contain private signing keys, client and SMTP secrets, Argon2id password hashes, authenticator secrets and session state. Keep token and credential values out of application logs.
+Use a dedicated database for this implementation's schema. Choose a stable public HTTPS origin for deployments behind a TLS proxy and restrict the listener to the proxy network. Protect the database and backups as key material. They contain private signing keys, client and SMTP secrets, Argon2id and PBKDF2 password hashes, authenticator secrets and session state. Keep token and credential values out of application logs.
 
 ## Development
 
@@ -3087,6 +3250,8 @@ npm run test:x509-proxy
 npm run test:lightweight
 npm run test:pairwise
 npm run test:management
+npm run test:admin-v2
+npm run test:admin-v2-console
 npm run test:profile
 npm run test:passkeys
 npm run test:otp

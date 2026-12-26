@@ -71,6 +71,12 @@ export async function enabledAtAdmission(tx: DB, dir: Directory, stored: User) {
 
 // Java's attribute stream can change before the next import updates the profile's attribute map.
 const projections = new WeakMap<object, Projection>();
+// Merge the validated directory fields into the latest locked copy of the user's local data.
+export async function profileAtAdmission(tx: DB, dir: Directory, stored: User) {
+  if (!(await enabledAtAdmission(tx, dir, stored))) return;
+  const current = validated.get(dir)?.get(stored.id);
+  return current ? project(stored, current) : stored;
+}
 export function directoryFields(user?: object) {
   return user ? projections.get(user)?.profile : undefined;
 }

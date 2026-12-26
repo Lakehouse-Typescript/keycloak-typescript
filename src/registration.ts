@@ -95,7 +95,7 @@ export async function registerUser(
     return;
   const error = deferred
     ? undefined
-    : passwordProblem(password!, { username, ...(email ? { email } : {}) }, realm.passwordPolicy);
+    : await passwordProblem(db, password!, { username, ...(email ? { email } : {}) }, realm.passwordPolicy);
   if (error) return error;
   try {
     return await db.transaction(async (tx) => {

@@ -1,3 +1,4 @@
+import { adminStore } from '../admin-v2.js';
 import { ownerPolicies } from './owner-policies.js';
 import { Resources } from './resources.js';
 import { uriResources } from './paths.js';
@@ -24,6 +25,7 @@ export async function protection(tokens: Tokens, req: FastifyRequest, reply: Fas
   const auth = await tokens.resource(req);
   if (!auth) fail(401, 'Protection token required', 'invalid_token');
   const { client, user, payload } = auth;
+  if (adminStore(tokens.dir, client)) fail(403, 'Protected administrative client', 'access_denied');
   if (kind === 'uma-policy' && path.length <= 2) {
     if (!client.authorizationServicesEnabled)
       fail(403, 'Client is not a resource server', 'invalid_clientId');

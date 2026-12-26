@@ -98,9 +98,11 @@ export function profileForm(
       const type =
         key === 'email' || annotations.inputType === 'email'
           ? 'email'
-          : annotations.inputType === 'number'
-            ? 'number'
-            : 'text';
+          : annotations.inputType === 'html5-date' || annotations.inputType === 'date'
+            ? 'date'
+            : annotations.inputType === 'number'
+              ? 'number'
+              : 'text';
       const max = Number(field.validations?.length?.max ?? (builtins.has(key) ? 255 : 65535));
       lines.push(
         '<input' +

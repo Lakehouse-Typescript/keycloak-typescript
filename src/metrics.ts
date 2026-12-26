@@ -221,11 +221,11 @@ export function metrics(db: DB, options: MetricsOptions) {
     scrape,
     enabled,
     record,
-    password(realm: string, valid: boolean, strength: string) {
+    password(realm: string, valid: boolean, algorithm: string, strength: string) {
       passwords.inc({
         realm,
         outcome: valid ? 'valid' : 'invalid',
-        algorithm: 'argon2',
+        algorithm,
         hashing_strength: strength,
       });
     },

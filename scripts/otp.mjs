@@ -1,3 +1,5 @@
+import { credentialApi } from '../test/account-credentials-contract.mjs';
+import { stepFlow } from '../test/assurance-contract.mjs';
 import { execution } from '../test/post-broker-contract.mjs';
 import { decodeJwt } from 'jose';
 import { configureReference, methodMapper } from '../test/role-method-contract.mjs';
@@ -195,7 +197,40 @@ try {
   const updated = (await admin.users.getCredentials({ id })).find((c) => c.id === hotp.record.id);
   assert.equal(data(updated).counter, 12);
   console.log('Counter-based enrollment, look-ahead and browser and direct grant advancement passed');
-  await admin.users.deleteCredential({ id, credentialId: hotp.record.id });
+  const account = credentialApi(issuer, verified.access_token);
+  const path = '/' + hotp.record.id;
+  await account(path + '/label', 'PUT', 'Office phone');
+  const events = ['REMOVE_CREDENTIAL', 'REMOVE_TOTP'];
+  await admin.realms.updateConfigEvents({ realm }, { eventsEnabled: true, enabledEventTypes: events });
+  const flowName = 'Require stronger OTP removal';
+  const browserFlowId = await stepFlow(admin, flowName);
+  const override = (browser) =>
+    admin.clients.update({ id: portal.id }, { authenticationFlowBindingOverrides: { browser } });
+  await override(browserFlowId);
+  await account(path, 'DELETE', undefined, 403);
+  const [factor] = await account('?type=otp');
+  assert.equal(factor.userCredentialMetadatas[0].credential.userLabel, 'Office phone');
+  assert.equal((await admin.realms.findEvents({ realm })).length, 0);
+  // Java includes configured credential levels even when the corresponding branch is disabled.
+  const manager = admin.authenticationManagement;
+  const branch = (await manager.getExecutions({ flow: flowName })).find(
+    (s) => s.displayName === flowName + ' level 2',
+  );
+  await manager.updateExecution({ flow: flowName }, { ...branch, requirement: 'DISABLED' });
+  await account(path, 'DELETE', undefined, 403);
+  await override('');
+  await account(path, 'DELETE');
+  await account(path, 'DELETE', undefined, 404);
+  assert.deepEqual((await account('?type=otp'))[0].userCredentialMetadatas, []);
+  const removed = await admin.realms.findEvents({ realm });
+  assert.deepEqual(removed.map((e) => e.type).sort(), events);
+  for (const event of removed) {
+    assert.equal(event.userId, id);
+    assert.equal(event.details.credential_type, 'otp');
+    assert.equal(event.details.selected_credential_id, hotp.record.id);
+    assert.equal(event.details.credential_user_label, 'Office phone');
+  }
+  console.log('Account labels, client authentication requirements and OTP removal events passed');
   await policy({
     otpPolicyType: 'totp',
     otpPolicyInitialCounter: 0,

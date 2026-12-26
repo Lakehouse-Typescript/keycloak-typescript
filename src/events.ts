@@ -288,6 +288,7 @@ export async function adminEvent(
       : req.method === 'DELETE'
         ? 'DELETE'
         : created ||
+            (parts[0] === 'users' && parts[2] === 'vc' && req.method === 'POST') ||
             parts.includes('role-mappings') ||
             (parts[2] === 'federated-identity' && req.method === 'POST')
           ? 'CREATE'

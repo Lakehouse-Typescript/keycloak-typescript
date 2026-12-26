@@ -1,10 +1,19 @@
-import { importSettings } from './authz/policies.js';
-import { array } from './authz/store.js';
+import { detachAdminResources } from './admin-v2.js';
+import { importSettings, parseList } from './authz/policies.js';
 import { randomUUID } from 'node:crypto';
 import { fail, found, object, string } from './http.js';
 import type { Client, Directory, Role, Data } from './model.js';
 import { providerByAlias } from './providers.js';
-import { remove, saveResource, saveScope, type Server, type Resource, type Policy } from './authz/store.js';
+import {
+  array,
+  editServer,
+  remove,
+  saveResource,
+  saveScope,
+  type Server,
+  type Resource,
+  type Policy,
+} from './authz/store.js';
 
 const scopes = {
   users: ['view', 'manage', 'map-roles', 'manage-group-membership', 'impersonate', 'user-impersonated'],
@@ -167,6 +176,10 @@ export async function managementPermissions(dir: Directory, parts: string[], met
 }
 export async function detachPermissions(dir: Directory, targets: Target[]) {
   if (!targets.length) return;
+  await detachAdminResources(
+    dir,
+    targets.map((t) => t.id),
+  );
   const management = await dir.byName('client', 'realm-management');
   if (!management?.authorizationServicesEnabled) return;
   const key = { realm: dir.realm.id, client_id: management.id };
@@ -190,9 +203,36 @@ export async function detachPermissions(dir: Directory, targets: Target[]) {
 // Partial exports name management resources and their policies using the source realm's IDs.
 // Rebind only exact generated names. User-authored policy names and conditions are opaque.
 export class ManagementImport {
+  private adminIds = new Map<string, string>();
+  bindId(source: unknown, id: string) {
+    if (typeof source !== 'string' || !source) return;
+    if (this.adminIds.has(source) && this.adminIds.get(source) !== id)
+      fail(400, 'Ambiguous admin permission target');
+    this.adminIds.set(source, id);
+  }
+  clientId(source: string) {
+    return this.targets.get(resourceName({ kind: 'client', id: source }))?.target.id;
+  }
+  async restoreAdmin(dir: Directory, client: Client, data: Data) {
+    // The schema is provisioned locally. Only policy definitions and their bindings migrate.
+    const policies = array(data.policies).map((value) => {
+      const policy = object(value);
+      if (policy.type !== 'scope') return policy;
+      const config = object(policy.config ?? {});
+      const type = policy.resourceType ?? config.defaultResourceType;
+      const resources = parseList(policy.resources ?? config.resources).map((ref) => {
+        const key = string(ref, 'resource name');
+        if (key === type) return key;
+        return this.adminIds.get(key) ?? fail(400, 'Missing target for admin permission');
+      });
+      return { ...policy, resources };
+    });
+    await editServer(dir, client, (tx, server) => importSettings(tx, client, server, { policies }));
+  }
   private targets = new Map<string, { source: Target; target: Target }>();
   add(kind: Target['kind'], source: unknown, id: string) {
     if (typeof source !== 'string' || !source) return;
+    this.bindId(source, id);
     const name = resourceName({ kind, id: source });
     if (this.targets.has(name) && this.targets.get(name)?.target.id !== id)
       fail(400, 'Ambiguous management resource');

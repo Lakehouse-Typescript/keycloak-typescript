@@ -57,7 +57,9 @@ export function noteClaims(mappers: Mapper[], notes: SessionNotes, target: Outpu
     if (!claim) continue;
     if (!includeClaim(config, target)) continue;
     const path = claimPath(claim);
-    if (responseFields.has(path[0]!)) continue;
+    const serviceId =
+      target !== 'response' && claim === 'client_id' && config['user.session.note'] === 'client_id';
+    if (!serviceId && responseFields.has(path[0]!)) continue;
     const value = hardcoded ? config['claim.value'] : noteValue(notes, config['user.session.note']);
     if (value !== undefined)
       writeClaim(result, path, value, config['jsonType.label'], { strict: !hardcoded });

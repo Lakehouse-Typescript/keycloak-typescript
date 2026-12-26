@@ -1,6 +1,7 @@
 import { dockerProtocol, dockerMetadata } from './docker-config.js';
 import { validatedUser } from './ldap-validation.js';
-import { mapperTypes } from './mapper-metadata.js';
+import { parameterRequests, parametersEnabled } from './parameterized-scopes.js';
+import { mapperTypes, parameterMappers } from './mapper-metadata.js';
 import type { Client, Directory } from './model.js';
 import { fail } from './http.js';
 import { effective, roleScope } from './scopes.js';
@@ -17,18 +18,25 @@ export async function availableScopes(dir: Directory) {
   }));
 }
 
-function selection(dir: Directory, client: Client, input = '') {
+async function selection(dir: Directory, client: Client, input = '') {
+  const params = parameterRequests(
+    dir,
+    client,
+    parametersEnabled(dir.db) ? await dir.list('scope') : [],
+    input.split(/\s+/),
+  );
   const names = new Set(client.defaultClientScopes);
   for (const name of input.split(/\s+/)) {
     if (isOrganizationScope(name) && !dir.realm.organizationsEnabled) continue;
     if (
       name === 'openid' ||
+      params.has(name) ||
       client.optionalClientScopes.includes(name) ||
       (isOrganizationScope(name) && client.optionalClientScopes.includes('organization'))
     )
       names.add(name);
   }
-  return names;
+  return { names, params };
 }
 
 export async function evaluateScopes(
@@ -39,25 +47,28 @@ export async function evaluateScopes(
   query: Record<string, string>,
 ) {
   const [operation, container, type] = parts;
-  const names = selection(dir, client, query.scope);
+  const { names, params } = await selection(dir, client, query.scope);
   if (
     (operation === 'protocol-mappers' && parts.length === 1) ||
     (operation === 'scope-mappings' && container && parts.length === 3)
   ) {
+    for (const { scope } of params.values()) names.add(scope.name);
     if ([...names].some(isOrganizationScope)) names.add('organization');
     const scopes = (await dir.list('scope')).filter(
       (s) => s.protocol === client.protocol && names.has(s.name),
     );
     if (operation === 'protocol-mappers') {
+      const providers =
+        client.protocol === dockerProtocol
+          ? [dockerMetadata]
+          : [
+              ...mapperTypes[client.protocol],
+              ...(parametersEnabled(dir.db) && client.protocol === 'openid-connect' ? parameterMappers : []),
+            ];
+      const supported = new Set(providers.map((p) => p.id));
       return [client, ...scopes].flatMap((owner) =>
         owner.protocolMappers
-          .filter(
-            (m) =>
-              m.protocol === client.protocol &&
-              (client.protocol === dockerProtocol ? [dockerMetadata] : mapperTypes[client.protocol]).some(
-                (type) => type.id === m.protocolMapper,
-              ),
-          )
+          .filter((m) => m.protocol === client.protocol && supported.has(m.protocolMapper))
           .map((m) => ({
             mapperId: m.id,
             mapperName: m.name,

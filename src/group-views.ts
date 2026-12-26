@@ -13,6 +13,7 @@ export interface GroupRights {
   };
   realmRoles: boolean;
   clientRoles: boolean;
+  forGroup?: (id: string) => GroupRights['access'];
   mayMap?: (role: Role) => Promise<boolean>;
 }
 const unrestricted: GroupRights = {
@@ -48,11 +49,13 @@ export async function groupViews(
 ) {
   const nodes = new Map<string, GroupView>();
   for (const { attributes, ...group } of groups) {
+    const access = rights.forGroup?.(group.id) ?? rights.access;
+    if (!access.view) continue;
     nodes.set(group.id, {
       ...group,
       subGroups: [],
       ...(counts ? { subGroupCount: 0 } : {}),
-      ...(admin ? { access: rights.access } : {}),
+      ...(admin ? { access } : {}),
       ...(brief ? {} : { attributes, realmRoles: [], clientRoles: Object.create(null) }),
     });
   }
@@ -61,7 +64,11 @@ export async function groupViews(
   const visible = new Map<string, boolean>();
   for (let i = 0; i < ids.length; i += 500) {
     const batch = ids.slice(i, i + 500);
-    if (counts) {
+    if (counts && rights.forGroup) {
+      const children = await dir.table('group').whereIn('container', batch).select('id', 'container');
+      for (const child of children)
+        if (rights.forGroup(child.id).view) nodes.get(child.container)!.subGroupCount!++;
+    } else if (counts) {
       const rows = await dir
         .table('group')
         .whereIn('container', batch)
@@ -126,13 +133,14 @@ export async function groupList(
   const counts = q.subGroupsCount?.toLowerCase() !== 'false';
   const brief = (q.briefRepresentation?.toLowerCase() ?? (parent ? 'false' : 'true')) === 'true';
   const options = { brief, rights, counts, admin: true };
+  const visible = (group: Group) => !rights.forGroup || rights.forGroup(group.id).view;
   const matches = byName(q.search?.trim() ?? '', q.exact === 'true', !!parent);
   if (parent || (q.search === undefined && q.q === undefined)) {
-    const children = await dir.list('group', parent ?? dir.realm.id);
+    const children = (await dir.list('group', parent ?? dir.realm.id)).filter(visible);
     const rows = q.search === undefined ? children : children.filter(matches);
     return groupViews(dir, page(rows, q, parent ? 10 : rows.length), options);
   }
-  const groups = await dir.list('group');
+  const groups = (await dir.list('group')).filter(visible);
   const fields = q.q !== undefined ? [...customFields(q.q)] : undefined;
   const results = groups.filter(
     fields
@@ -161,7 +169,15 @@ export async function groupList(
     { ...options, hierarchy: true },
   );
 }
-export async function groupCount(dir: Directory, q: Query) {
+export async function groupCount(dir: Directory, q: Query, rights?: GroupRights) {
+  if (rights?.forGroup) {
+    const matches = byName(q.search ?? '', false);
+    return {
+      count: (await dir.list('group')).filter(
+        (g) => rights.forGroup!(g.id).view && matches(g) && (q.top !== 'true' || !g.parentId),
+      ).length,
+    };
+  }
   if (q.search !== undefined)
     return { count: (await dir.list('group')).filter(byName(q.search, false)).length };
   const groups = dir.table('group');

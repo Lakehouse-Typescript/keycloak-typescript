@@ -117,6 +117,9 @@ export function validateClientLevels(client: Client, realm: Realm, state: Authen
     if (!names.has(value) && !supported.includes(value))
       fail(400, 'Unknown authentication context', 'invalid_input');
 }
+export function tokenLevel(client: Client, realm: Realm, acr: unknown) {
+  if (typeof acr === 'string') return mapping(client, realm).get(acr) ?? levelNumber(acr);
+}
 function mapping(client: Client, realm: Realm) {
   const local = levels(client.attributes['acr.loa.map']);
   return local.size ? local : levels(realm.attributes?.['acr.loa.map']);

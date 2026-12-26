@@ -445,7 +445,8 @@ export async function completeEmail(
       await tx('tickets').where({ hash: payload.resendHash, realm: realm.id, kind: 'email-resend' }).del();
     const who = { userId, clientId: client.clientId };
     if (replacement && password) {
-      if (passwordProblem(password, account, realm.passwordPolicy)) fail(400, 'Account details changed');
+      if (await passwordProblem(tx, password, account, realm.passwordPolicy))
+        fail(400, 'Account details changed');
       await storePassword(tx, userId, replacement);
       await current.logout(userId);
       await tx('login_failures').where({ user_id: userId }).del();

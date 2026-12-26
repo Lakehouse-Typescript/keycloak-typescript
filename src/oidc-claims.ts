@@ -41,8 +41,12 @@ function audience(
   names: Set<string>,
   issuer: string,
 ) {
-  for (const { protocolMapper, config } of mappers) {
+  for (const { protocolMapper, config, parameters } of mappers) {
     if (!includeClaim(config, target)) continue;
+    if (protocolMapper === 'oidc-parameterized-scope-audience-mapper') {
+      for (const p of parameters ?? []) names.add(p.value);
+      continue;
+    }
     if (protocolMapper === 'oidc-admin-api-audience-mapper' && target !== 'id') {
       names.add(adminAudience(issuer));
       continue;
@@ -148,16 +152,22 @@ export async function issuedScopes(dir: Directory, { client, user, payload, sess
     session.organization_id,
     undefined,
     downscopedToken(payload.jti) ? issued : undefined,
+    session.scope_bindings ? JSON.parse(session.scope_bindings) : {},
   );
 }
 
 // Full tokens carry the scope decision made at issuance. Rebuild the missing
 // mappings for lightweight tokens, intersecting both forms with current grants.
-export async function authorizedRoles(dir: Directory, verified: Verified, resource?: string) {
+export async function authorizedRoles(
+  dir: Directory,
+  verified: Verified,
+  resource?: string,
+  resolved?: JWTPayload,
+) {
   const { client, user, payload } = verified;
   const live = await dir.roles(user.id);
-  let claims = payload;
-  if (lightweightToken(payload.jti)) {
+  let claims = resolved ?? payload;
+  if (!resolved && lightweightToken(payload.jti)) {
     const scopes = await issuedScopes(dir, verified);
     const mapped = await scopedRoles(dir, client, user, scopes, false, live);
     if (downscopedToken(payload.jti)) {
@@ -414,6 +424,7 @@ export async function tokenClaims(
       typ: 'ID',
       aud: recipients.size === 1 ? client.clientId : [...recipients],
     };
+    if (options.transient) delete identity.sid;
     applyRequestedClaims(identity, user, mappers, 'id', options.requestedClaims);
   }
   return { access, identity };
