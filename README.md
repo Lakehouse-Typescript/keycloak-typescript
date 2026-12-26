@@ -1,6 +1,8 @@
-# keycloak-typescript
+# Keycloak TypeScript — OpenID Connect and SAML server
 
-Run a Keycloak-compatible identity server in Node.js. Create a realm, configure OpenID Connect or SAML clients and use browser sign-in or service accounts from your application.
+Run a Keycloak-compatible identity server in Node.js to test OpenID Connect, SAML, and service accounts. Create a realm, register a client, and try browser sign-in from your TypeScript application.
+
+[Quick start](#start-locally) · [Features](https://github.com/Lakehouse-Typescript/keycloak-typescript/blob/main/FEATURES.md) · [Connect an application](#connect-an-application) · [Compatibility](docs/compatibility.md) · [Development](#development)
 
 This independent implementation targets Keycloak 26.8.4. The current release is for development and interoperability testing. [Compatibility and verification](docs/compatibility.md) describes the workflows covered so far.
 

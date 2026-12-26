@@ -1,7 +1,7 @@
 {
   "name": "@lakehouse-typescript/keycloak-typescript",
   "version": "0.1.0",
-  "description": "Run a Keycloak-compatible identity server in TypeScript.",
+  "description": "Run a Keycloak-compatible identity server in Node.js to test OpenID Connect, SAML, and service accounts.",
   "type": "module",
   "license": "Apache-2.0",
   "engines": {
