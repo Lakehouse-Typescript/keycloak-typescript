@@ -70,6 +70,7 @@
     "test:client-auth-console": "npm run build && node scripts/client-auth-console.mjs",
     "test:docker-console": "npm run build && node scripts/docker-console.mjs",
     "test:device-console": "npm run build && node scripts/account-devices.mjs --console",
+    "test:admin-tokens": "npm run build && node scripts/admin-tokens.mjs",
     "test:group-tree": "npm run build && node scripts/group-tree.mjs",
     "test:group-console": "npm run build && node scripts/group-tree.mjs --console",
     "test:account-devices": "npm run build && node scripts/account-devices.mjs",

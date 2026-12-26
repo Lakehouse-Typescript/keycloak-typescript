@@ -133,12 +133,19 @@ test('admin role checks honor client scope and read-only permissions', async (t)
     body: JSON.stringify({ username: 'someone' }),
   });
   assert.equal(response.status, 403);
-  await admin.clients.create({
+  const limited = await admin.clients.create({
     clientId: 'limited',
     directAccessGrantsEnabled: true,
     publicClient: true,
     fullScopeAllowed: false,
   });
+  await user.auth({ clientId: 'limited', grantType: 'password', username: 'alice', password });
+  assert.equal(
+    (await fetch(users, { headers: { authorization: 'Bearer ' + user.accessToken } })).status,
+    401,
+  );
+  const scope = (await admin.clientScopes.find()).find((s) => s.name === 'kc-admin-api');
+  await admin.clients.addDefaultClientScope({ id: limited.id, clientScopeId: scope.id });
   await user.auth({ clientId: 'limited', grantType: 'password', username: 'alice', password });
   assert.equal(
     (await fetch(users, { headers: { authorization: 'Bearer ' + user.accessToken } })).status,

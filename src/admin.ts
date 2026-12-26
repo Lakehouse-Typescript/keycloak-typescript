@@ -1,3 +1,5 @@
+import { authorizedRoles } from './oidc-claims.js';
+import { targetsAdminApi } from './admin-client.js';
 import { groupList, groupViews, groupCount, type GroupRights } from './group-views.js';
 import { registryInstallation } from './docker-installation.js';
 import { flowConsole } from './flow-console.js';
@@ -84,10 +86,6 @@ import {
 import { Tokens } from './tokens.js';
 import { fail, found, object, page, pagination, params, string } from './http.js';
 
-function roleNames(value: unknown): string[] {
-  if (!value || typeof value !== 'object' || !('roles' in value) || !Array.isArray(value.roles)) return [];
-  return value.roles.filter((r) => typeof r === 'string');
-}
 export async function authorize(
   req: FastifyRequest,
   db: DB,
@@ -102,27 +100,22 @@ export async function authorize(
     const source = await realmByName(db, name);
     if (!source?.enabled) continue;
     const dir = new Directory(db, source);
-    const identity = await new Tokens(dir, base + '/realms/' + encodeURIComponent(name)).resource(req);
+    const issuer = base + '/realms/' + encodeURIComponent(name);
+    const identity = await new Tokens(dir, issuer).resource(req);
     if (!identity) continue;
+    if (!targetsAdminApi(identity.payload, issuer)) fail(401, 'Admin API audience and scope required');
     const actor: Actor & { groupRights?: GroupRights } = {
       realmId: source.id,
       clientId: identity.client.id,
       userId: identity.user.id,
       ipAddress: req.ip,
     };
-    const roles = await dir.roles(identity.user.id);
-    if (
-      name === 'master' &&
-      roleNames(identity.payload.realm_access).includes('admin') &&
-      roles.some((r) => !r.clientRole && r.name === 'admin')
-    )
+    const roles = await authorizedRoles(dir, identity);
+    if (name === 'master' && roles.some((r) => !r.clientRole && r.name === 'admin'))
       return { ...actor, allRealms: true };
     const management = await dir.byName('client', 'realm-management');
     if (name === realm && management) {
-      const access = identity.payload.resource_access as Record<string, unknown> | undefined;
-      const granted = roleNames(access?.['realm-management']);
       const has = (permission: string) =>
-        granted.includes(permission) &&
         roles.some((r) => r.clientRole && r.containerId === management.id && r.name === permission);
       if (has('realm-admin')) return actor;
       const canViewGroups = has('view-users') || has('manage-users');
@@ -185,6 +178,7 @@ export async function authorize(
               user: identity.user,
               client: identity.client,
               claims: identity.payload,
+              roles: roles.map((r) => r.id),
               scope: typeof identity.payload.scope === 'string' ? identity.payload.scope : '',
             },
             has,

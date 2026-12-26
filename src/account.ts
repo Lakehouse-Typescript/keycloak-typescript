@@ -1,3 +1,4 @@
+import { authorizedRoles } from './oidc-claims.js';
 import { groupViews } from './group-views.js';
 import { accountResources } from './authz/account-resources.js';
 import { logoutAccountSessions } from './session-admin.js';
@@ -23,12 +24,7 @@ export async function account(req: FastifyRequest, reply: FastifyReply, tokens: 
   const { user, session, client, payload } = verified,
     { db, dir } = tokens;
   cors(req, reply, client);
-  const access = payload.resource_access as Record<string, { roles: string[] }> | undefined;
-  const granted = access?.account?.roles ?? [];
-  const accountClient = await dir.byName('client', 'account');
-  const roles = (await dir.roles(user.id)).filter(
-    (r) => r.containerId === accountClient?.id && granted.includes(r.name),
-  );
+  const roles = await authorizedRoles(dir, verified, 'account');
   if (path === 'applications' || path.startsWith('applications/'))
     return applications(dir, user, req, reply, path, new Set(roles.map((r) => r.name)));
   const canManage = roles.some((r) => r.name === 'manage-account');

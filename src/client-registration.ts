@@ -1,3 +1,4 @@
+import { authorizedRoles } from './oidc-claims.js';
 import { SourceHost, trustedName } from './trusted-hosts.js';
 import { registrationPolicies, rulesFor } from './registration-policy.js';
 import { randomUUID } from 'node:crypto';
@@ -254,14 +255,8 @@ async function authorize(
   }
   const identity = await new Tokens(dir, issuer).resource(req);
   if (!identity) invalid();
-  const management = await dir.byName('client', 'realm-management');
-  const roles = await dir.roles(identity.user.id);
-  const access = identity.payload.resource_access as Record<string, { roles?: unknown }> | undefined;
-  const granted = access?.['realm-management']?.roles;
-  const permits = (name: string) =>
-    Array.isArray(granted) &&
-    granted.includes(name) &&
-    roles.some((r) => r.clientRole && r.containerId === management?.id && r.name === name);
+  const roles = await authorizedRoles(dir, identity, 'realm-management');
+  const permits = (name: string) => roles.some((role) => role.name === name);
   if (!permits('realm-admin') && !permits('manage-clients') && (client || !permits('create-client')))
     denied('Client registration permission required');
   return {

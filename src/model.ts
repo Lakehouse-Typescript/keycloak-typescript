@@ -1,3 +1,4 @@
+import { seedAdminClients } from './admin-client.js';
 import { dockerSettings, dockerProtocol, dockerBuiltin, dockerAlias } from './docker-config.js';
 import { federation, federated, saveMapping } from './federated-config.js';
 import { validatedUser } from './ldap-validation.js';
@@ -1121,6 +1122,7 @@ export async function createRealm(
     standardFlowEnabled: false,
   });
   await defaults(dir);
+  await seedAdminClients(dir);
   if (name === 'master') await dir.role({ name: 'admin' });
   return dir;
 }

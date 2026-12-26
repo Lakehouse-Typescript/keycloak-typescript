@@ -1,3 +1,4 @@
+import { seedAdminClients } from './admin-client.js';
 import { associateTickets } from './ticket-owner.js';
 import { samlSource } from './saml-source.js';
 import { adjustClientSessions, timeoutKeys } from './session-policy.js';
@@ -801,6 +802,12 @@ export async function connect(storage: Storage, federated = true) {
               .where({ id: row.id })
               .update({ data: JSON.stringify(app) });
           }
+        }
+      },
+      '067-admin-api-audience': async (db) => {
+        for (const { name } of await db('realms').select('name')) {
+          const realm = await realmByName(db, name);
+          if (realm) await seedAdminClients(new Directory(db, realm));
         }
       },
     };

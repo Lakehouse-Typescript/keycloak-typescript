@@ -1,3 +1,4 @@
+import { authorizedRoles } from './oidc-claims.js';
 import { archiveFormats } from './java-keystore.js';
 import {
   dockerProtocol,
@@ -184,7 +185,7 @@ export function consoleApi(
     const identity = await new Tokens(dir, base() + '/realms/' + realm).resource(req);
     if (!identity) fail(401, 'Unauthorized');
     if (identity.client.clientId !== 'security-admin-console') fail(403, 'Admin console token required');
-    const roles = await dir.roles(identity.user.id);
+    const roles = await authorizedRoles(dir, identity);
     const root = realm === 'master' && roles.some((r) => !r.clientRole && r.name === 'admin');
     const realms = root ? await db('realms').select('name') : [{ name: realm }];
     const access: Record<string, string[]> = Object.create(null);

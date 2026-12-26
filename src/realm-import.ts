@@ -1,3 +1,4 @@
+import { assignAdminScope, adminScope } from './admin-client.js';
 import { providers, restoreLdap, storageType, unsynced } from './ldap-config.js';
 import { authentication, updateOverrides } from './flows.js';
 import { detachPermissions, ManagementImport } from './admin-permissions.js';
@@ -290,6 +291,13 @@ export async function importResources(dir: Directory, body: Data, partial = fals
           { ...data, secret: undefined, ...(managed ? { authorizationServicesEnabled: false } : {}) },
           existing,
         );
+        if (
+          (name === 'admin-cli' || name === 'security-admin-console') &&
+          !records(body.clientScopes).some((s) => s.name === adminScope)
+        ) {
+          assignAdminScope(saved);
+          await dir.update('client', saved, saved.clientId);
+        }
         bindings.add('client', data.id, saved.id);
         if (managed) management = { client: saved, data: object(data.authorizationSettings ?? {}) };
         continue;

@@ -1,15 +1,16 @@
+import { adminAudience } from './admin-client.js';
 import { acrClaim } from './assurance.js';
 import { transformRoles } from './role-transform.js';
 import { methodReferences } from './auth-methods.js';
 import { applyRequestedClaims } from './requested-claims.js';
 import { randomUUID } from 'node:crypto';
-import { downscopedToken, lightweightClient, tokenPrefix } from './token-context.js';
+import { downscopedToken, lightweightClient, lightweightToken, tokenPrefix } from './token-context.js';
 import { claimPath, writeClaim, includeClaim } from './claim-mapping.js';
 import type { Tokens } from './tokens.js';
 import { pairwiseSubject } from './pairwise.js';
 import { sessionNotes, noteClaims, type SessionNotes } from './session-notes.js';
 import type { JWTPayload } from 'jose';
-import type { Directory, Client, User } from './model.js';
+import type { Directory, Client, User, Role } from './model.js';
 import { fail, now, scopeNames } from './http.js';
 import { attributeSources, effective, mappedClaims, roleScope, type Mapper } from './scopes.js';
 import { offlineScope, sessionLimits, accessDeadline } from './session-policy.js';
@@ -43,7 +44,7 @@ function audience(
   for (const { protocolMapper, config } of mappers) {
     if (!includeClaim(config, target)) continue;
     if (protocolMapper === 'oidc-admin-api-audience-mapper' && target !== 'id') {
-      names.add(issuer.replace(/\/realms\/([^/]+)$/, '/admin/realms/$1'));
+      names.add(adminAudience(issuer));
       continue;
     }
     if (protocolMapper !== 'oidc-audience-mapper') continue;
@@ -57,9 +58,16 @@ const clientRole = 'oidc-usermodel-client-role-mapper';
 function mapsRoles(m: Mapper) {
   return m.protocolMapper === realmRole || m.protocolMapper === clientRole;
 }
-async function scopedRoles(dir: Directory, client: Client, user: User, scopes: Effective, offline = false) {
+async function scopedRoles(
+  dir: Directory,
+  client: Client,
+  user: User,
+  scopes: Effective,
+  offline = false,
+  live?: Role[],
+) {
   const allowed = await roleScope(dir, client, scopes.active);
-  const assigned = (await dir.roles(user.id)).filter((r) => !allowed || allowed.has(r.id));
+  const assigned = (live ?? (await dir.roles(user.id))).filter((r) => !allowed || allowed.has(r.id));
   if (offline && !assigned.some((r) => !r.clientRole && r.name === offlineScope))
     fail(400, 'Offline tokens not allowed for the user or client', 'not_allowed');
   const realm: string[] = [];
@@ -141,6 +149,40 @@ export async function issuedScopes(dir: Directory, { client, user, payload, sess
     undefined,
     downscopedToken(payload.jti) ? issued : undefined,
   );
+}
+
+// Full tokens carry the scope decision made at issuance. Rebuild the missing
+// mappings for lightweight tokens, intersecting both forms with current grants.
+export async function authorizedRoles(dir: Directory, verified: Verified, resource?: string) {
+  const { client, user, payload } = verified;
+  const live = await dir.roles(user.id);
+  let claims = payload;
+  if (lightweightToken(payload.jti)) {
+    const scopes = await issuedScopes(dir, verified);
+    const mapped = await scopedRoles(dir, client, user, scopes, false, live);
+    if (downscopedToken(payload.jti)) {
+      const audience = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+      for (const name of mapped.clients.keys()) if (!audience.includes(name)) mapped.clients.delete(name);
+    }
+    claims = roleClaims(scopes.mappers, 'access', mapped, {});
+  }
+  const access = claims.resource_access as Record<string, { roles?: unknown }> | undefined;
+  const realm = (claims.realm_access as { roles?: unknown } | undefined)?.roles;
+  const ids = [...new Set(live.filter((r) => r.clientRole).map((r) => r.containerId))];
+  const names = new Map<string, string>();
+  for (let i = 0; i < ids.length; i += 500) {
+    for (const row of await dir
+      .table('client')
+      .whereIn('id', ids.slice(i, i + 500))
+      .select('name', 'id'))
+      names.set(row.id, row.name);
+  }
+  return live.filter((role) => {
+    const name = names.get(role.containerId);
+    if (resource && name !== resource) return false;
+    const roles = role.clientRole ? name && access?.[name]?.roles : realm;
+    return Array.isArray(roles) && roles.includes(role.name);
+  });
 }
 
 export async function userInfoClaims(

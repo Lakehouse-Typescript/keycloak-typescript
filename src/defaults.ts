@@ -36,6 +36,9 @@ export async function defaults(dir: Directory) {
     attributes: { 'post.logout.redirect.uris': '+' },
   });
   await ensure('security-admin-console', {
+    optionalClientScopes: (await dir.assigned('scope', 'optional'))
+      .filter((s) => s.protocol === 'openid-connect')
+      .map((s) => s.name),
     publicClient: true,
     redirectUris: [consolePath],
     webOrigins: ['+'],

@@ -201,6 +201,7 @@ try {
   else if (process.argv.includes('--passkeys')) await run('passkeys.mjs');
   else if (process.argv.includes('--account-devices'))
     await run('account-devices.mjs', ...(process.argv.includes('--console') ? ['--console'] : []));
+  else if (process.argv.includes('--admin-tokens')) await run('admin-tokens.mjs');
   else if (process.argv.includes('--group-tree'))
     await run('group-tree.mjs', ...(process.argv.includes('--console') ? ['--console'] : []));
   else if (process.argv.includes('--keystores')) await run('keystores.mjs');
