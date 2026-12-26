@@ -154,5 +154,13 @@
     "prettier": ">=3.0.0",
     "smtp-server": ">=3.17.0",
     "typescript": ">=5.7.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Lakehouse-Typescript/keycloak-typescript.git"
+  },
+  "homepage": "https://github.com/Lakehouse-Typescript/keycloak-typescript#readme",
+  "bugs": {
+    "url": "https://github.com/Lakehouse-Typescript/keycloak-typescript/issues"
   }
 }
