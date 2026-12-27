@@ -505,6 +505,9 @@ export async function createKeycloakServer(options: ServerOptions = {}) {
           }, interval).unref();
         return address;
       },
+      [Symbol.asyncDispose]() {
+        return this.close();
+      },
       async close() {
         monitor.drain();
         await app.close();

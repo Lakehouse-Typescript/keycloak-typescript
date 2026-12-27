@@ -3163,6 +3163,10 @@ try {
 }
 ```
 
+In TypeScript, `await using server = await createKeycloakServer(options)`
+also runs the shutdown sequence on scope exit. It drains the management
+listener and waits for in-flight work before releasing the database.
+
 ## Monitor the server
 
 Use `GET` or `HEAD` on `/health/started` for startup, `/health/live` for liveness and `/health/ready` for readiness. The combined report is at `/health`. A ready server returns 200. During a database outage readiness returns 503 and liveness stays up, so the orchestrator can pause traffic while the database recovers.
