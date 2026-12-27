@@ -726,7 +726,8 @@ const signedIn = await client.init({
 });
 if (signedIn) {
   const profile = await client.loadUserInfo();
-  document.querySelector('#email').textContent = profile.email;
+  const email = document.querySelector('#email');
+  if (email) email.textContent = profile.email ?? '';
 }
 ```
 
