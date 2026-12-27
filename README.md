@@ -3294,6 +3294,17 @@ npm run test:consoles
 
 See [compatibility and verification](docs/compatibility.md) for the Java comparison, SQL checks and browser prerequisites.
 
+### Trace a session deadline
+
+Refreshing a session moves the idle deadline within the client and SSO
+lifetimes. The tests follow those limits through a timeout change, migration
+and restart.
+
+```sh
+npm run build
+node --test test/session-timeouts.test.mjs
+```
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE). Keycloak is a trademark of Red Hat, Inc. Console resources come from upstream Keycloak releases and retain their respective licenses. The client type, client policy and identity provider mapper catalogs adapt the provider metadata and global definitions from Keycloak 26.8.4 under Apache-2.0.
