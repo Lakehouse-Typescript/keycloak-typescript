@@ -480,6 +480,14 @@ export async function createKeycloakServer(options: ServerOptions = {}) {
       }
     });
     await app.ready();
+    let closing: Promise<void> | undefined;
+    const close = () => {
+      if (!closing) {
+        monitor.drain();
+        closing = app.close();
+      }
+      return closing;
+    };
     return {
       runWorkflows,
       runLdapSync,
@@ -505,13 +513,8 @@ export async function createKeycloakServer(options: ServerOptions = {}) {
           }, interval).unref();
         return address;
       },
-      [Symbol.asyncDispose]() {
-        return this.close();
-      },
-      async close() {
-        monitor.drain();
-        await app.close();
-      },
+      close,
+      [Symbol.asyncDispose]: close,
     };
   } catch (error) {
     await db.destroy();

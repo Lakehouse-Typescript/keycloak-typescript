@@ -3166,6 +3166,7 @@ try {
 In TypeScript, `await using server = await createKeycloakServer(options)`
 also runs the shutdown sequence on scope exit. It drains the management
 listener and waits for in-flight work before releasing the database.
+Concurrent calls to `close()` and async disposal share one shutdown promise.
 
 ## Monitor the server
 
