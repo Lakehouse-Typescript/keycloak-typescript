@@ -40,6 +40,11 @@ For a browser client, enable standard flow and set your redirect URLs and web or
 curl --fail http://127.0.0.1:8080/realms/master/.well-known/openid-configuration
 ```
 
+For this local run, the discovery document’s `issuer` is
+`http://127.0.0.1:8080/realms/master`. When you create an application realm,
+replace `master` in the discovery URL with its name and use the returned
+issuer in the client configuration.
+
 For a command-line client, enable OAuth 2.0 Device Authorization Grant. The CLI can display a short code and a verification URL so the user can approve access in a browser.
 
 For an automated example, [the client workflow](test/contract.mjs) provisions a realm, assigns roles through a group, verifies signed tokens, refreshes the session and signs out. [The browser workflow](scripts/browser.mjs) uses the official JavaScript adapter with a separate application origin.
