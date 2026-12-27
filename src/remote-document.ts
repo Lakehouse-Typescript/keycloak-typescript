@@ -31,19 +31,25 @@ export async function remoteDocument(
 
 export async function boundedDocument(res: Response) {
   if (!res.ok || !res.body || Number(res.headers.get('content-length')) > maxSize) {
-    await res.body?.cancel();
+    void res.body?.cancel().catch(() => undefined);
     throw Error();
   }
-  return boundedBody(res.body);
+  try {
+    return await boundedBody(res.body.values({ preventCancel: true }));
+  } catch (error) {
+    void res.body.cancel().catch(() => undefined);
+    throw error;
+  }
 }
 
 export async function boundedBody(body: AsyncIterable<Uint8Array>) {
-  const chunks: Uint8Array[] = [];
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let text = '';
   let size = 0;
   for await (const chunk of body) {
     size += chunk.length;
     if (size > maxSize) throw Error();
-    chunks.push(chunk);
+    text += decoder.decode(chunk, { stream: true });
   }
-  return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
+  return text + decoder.decode();
 }

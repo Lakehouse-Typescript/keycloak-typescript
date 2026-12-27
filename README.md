@@ -2,7 +2,7 @@
 
 Run a Keycloak-compatible identity server in Node.js to test OpenID Connect, SAML, and service accounts. Create a realm, register a client, and try browser sign-in from your TypeScript application.
 
-[Quick start](#start-locally) · [Features](https://github.com/Lakehouse-Typescript/keycloak-typescript/blob/main/FEATURES.md) · [Connect an application](#connect-an-application) · [Compatibility](docs/compatibility.md) · [Development](#development)
+[Quick start](#start-locally) · [Preview claims](#preview-claims-for-a-user) · [Session timeouts](#set-application-session-timeouts) · [Features](https://github.com/Lakehouse-Typescript/keycloak-typescript/blob/main/FEATURES.md) · [Connect an application](#connect-an-application) · [Compatibility](docs/compatibility.md) · [Development](#development)
 
 This independent implementation targets Keycloak 26.8.4. The current release is for development and interoperability testing. [Compatibility and verification](docs/compatibility.md) describes the workflows covered so far.
 
@@ -28,7 +28,7 @@ unset admin_password
 
 Open the [admin console](http://127.0.0.1:8080/admin/master/console/) and sign in as `admin`. Create a realm for your application. Open the [account console](http://127.0.0.1:8080/realms/master/account/) to edit your administrator profile.
 
-The CLI keeps the SQLite database in `data/keycloak.sqlite`. See [offline migration](#move-realms-and-users-offline) for realm files and startup import. On subsequent runs, use `npm start`. Bootstrap credentials apply only when creating the master realm.
+For subsequent runs, use `npm start`. The CLI reopens `data/keycloak.sqlite` and uses the administrator account saved there. Bootstrap credentials apply when the server creates the master realm. See [offline migration](#move-realms-and-users-offline) for realm files and startup import.
 
 For a server with just the HTTP APIs and sign-in forms, use `npm run build` in place of the console installation step. The CLI loads the consoles whenever their asset directory is present.
 
@@ -145,7 +145,9 @@ In **Authentication → Flows**, the **clients** flow determines how application
 2. Set the methods you accept to **Alternative**. Set the others to **Disabled**. To require a single method, set that method to **Required**.
 3. Choose **Action → Bind flow → Client authentication flow** and save. Check the **Used by** column to confirm the realm binding. To restore the original policy, bind **clients** again.
 
-**Keep an administrator signed in while testing changes.** Public applications, including the admin console, use **Client Id and Secret** to identify themselves by client ID. Keep this execution available for those applications. If several methods are **Required**, only the first one in priority order runs. Disabling every method blocks new client authentication, including new console sign-ins. Test a policy in a separate realm and keep a working administration path through the master realm.
+**Keep an administrator signed in while testing changes.** Try the policy in a separate realm and keep a working administration path through the master realm. Public applications, including the admin console, use **Client Id and Secret** to identify themselves by client ID. Keep that execution available for those applications.
+
+To offer several methods, mark them **Alternative**. A **Required** method takes precedence over all alternatives. If several are **Required**, the first in priority order handles authentication by itself. Keep at least one compatible method active. Disabling every method blocks new client authentication, including new console sign-ins.
 
 | Execution | Client setting | Typical application |
 | --- | --- | --- |
@@ -763,7 +765,7 @@ Register the application's return URL under **Valid post logout redirect URIs**.
 
 Applications using OpenID Connect directly can send a GET or a form POST to the discovery document’s `end_session_endpoint`. Send the signed ID token as `id_token_hint` to identify the sign-in. To ask for confirmation instead, send `client_id` and the registered `post_logout_redirect_uri`. The server returns the optional `state` value to the application.
 
-**Upgrade change.** Browser logout with an ID token and no return URL now shows a signed-out page with HTTP 200. Refresh-token logout continues to return HTTP 204. See [browser logout behavior](docs/compatibility.md#openid-connect-browser-logout) for the confirmation rules and client settings.
+**Upgrade change.** Browser logout with an ID token and an omitted return URL now shows a signed-out page with HTTP 200. Refresh-token logout continues to return HTTP 204. See [browser logout behavior](docs/compatibility.md#openid-connect-browser-logout) for the confirmation rules and client settings.
 
 ## Apply client types
 
@@ -1654,7 +1656,7 @@ await admin.clients.addProtocolMapper(
 );
 ```
 
-The mapper adds an audience to the application's access tokens. The API still checks the requested resource and scope. For introspection with `token_type_hint=requesting_party_token`, check both `active` and the matching entry in `permissions`. A regular access token can be active with no permission entries.
+The mapper adds an audience to the application's access tokens. The API still checks the requested resource and scope. For introspection with `token_type_hint=requesting_party_token`, check both `active` and the matching entry in `permissions`. An active access token can have an empty permissions list.
 
 The [JavaScript adapter example](scripts/uma-adapter.mjs) uses `keycloak-js` to sign in, request a permission by resource ID, and add a second permission with a ticket. Run `npm run test:uma-adapter` to exercise it in Chrome.
 
@@ -1965,9 +1967,11 @@ Deleting the provider removes its linked local accounts. To keep them, call `awa
 To let users edit their imported profiles and set local passwords, use these settings in the provider configuration above. The directory reader needs the same read access as in `READ_ONLY` mode.
 
 ```js
-editMode: ['UNSYNCED'],
-importEnabled: ['true'],
-syncRegistrations: ['false'],
+const localProfileSettings = {
+  editMode: ['UNSYNCED'],
+  importEnabled: ['true'],
+  syncRegistrations: ['false'],
+};
 ```
 
 New providers in this mode use stored values for all default text mappers. Changing an existing provider’s mode preserves its mapper settings. Set `always.read.value.from.ldap` to `false` for fields that should display local edits. Give users edit permission for custom fields in the realm’s user profile. When an admin update includes `attributes`, send the complete set of optional fields you want to retain.
@@ -2105,7 +2109,7 @@ await admin.components.update(ref, {
 });
 ```
 
-A retained user appears disabled while the entry is missing. Once the same directory ID returns, the server uses the saved local enabled state. With removal enabled, cleanup ends sessions and removes the local account. A subsequent import gets a new local ID. A failed bind, unavailable directory or disabled provider preserves the local account and temporarily blocks authentication.
+A retained account stays disabled until its directory entry returns. Once the same directory ID returns, the server uses the saved local enabled state. With removal enabled, cleanup ends sessions and removes the local account. A subsequent import gets a new local ID. A failed bind, unavailable directory or disabled provider preserves the local account and temporarily blocks authentication.
 
 ### Map LDAP groups and inherited roles
 
@@ -2322,7 +2326,7 @@ The built-in **Browser** flow asks for both fields on one page. To use separate 
 
 The first page accepts usernames and, when enabled, email addresses. It offers **Remember me** and configured identity providers. People can choose **Restart login** on the password page to select another account. With passkeys enabled, either page can accept a passkey.
 
-**Privacy consideration.** Only recognized accounts advance to the password page. This lets visitors infer whether a username is registered. Choose the built-in combined form when account privacy is a priority.
+**Account privacy.** Choose the built-in combined form to keep account registration private at the username step. In the separate-page flow, recognized accounts advance to the password page and other entries stay on the first page. Visitors can use this difference to infer whether a username is registered.
 
 The [compatibility guide](docs/compatibility.md#separate-username-and-password-forms) describes session handling, directory users and the browser checks.
 
@@ -2755,13 +2759,13 @@ In **Authentication → Flows**, duplicate the **browser** flow. Open the settin
 For OpenID Connect, add the following fields to the provider’s `config` to forward the suggested username, selected language, authentication age and two application parameters.
 
 ```ts
-{
+const forwardedParameters = {
   loginHint: 'true',
   uiLocales: 'true',
   passMaxAge: 'true',
   forwardParameters: 'acr_values, campus',
   acceptsPromptNoneForwardFromClient: 'true',
-}
+};
 ```
 
 Choose parameters that the upstream provider is allowed to see. A missing or empty `forwardParameters` selects `acr_values`. A nonempty list replaces that default. The provider’s `prompt` setting takes precedence over the application’s interactive prompt.
@@ -2809,14 +2813,14 @@ Run `npm run test:broker -- --external --private-key-jwt --fixed-key --signed-us
 Add these settings to the OpenID Connect provider’s `config` to admit users in engineering or research.
 
 ```ts
-{
+const departmentFilter = {
   filteredByClaim: 'true',
   claimFilterName: 'department',
   claimFilterValue: 'engineering|research',
-}
+};
 ```
 
-The broker reads the exact top-level key from the signed ID token. The RE2 expression must match the entire value or one member of an array. For example, `["sales", "research"]` passes and `"research-assistant"` fails. A missing or mismatched claim stops sign-in before the UserInfo request and account linking.
+The broker looks up the exact top-level key in the signed ID token. The RE2 expression matches a complete value or a complete array member. Here, `["sales", "research"]` qualifies because one member equals `"research"`. The value `"research-assistant"` represents a different department. Sign-in proceeds to UserInfo and account linking only when the claim is present and matches.
 
 Use `isAccessTokenJWT: 'true'` for a generic `oidc` provider that issues signed JWT access tokens. A `keycloak-oidc` provider always checks the access token, including when it has zero role mappers. See the [token requirements](docs/compatibility.md#upstream-claim-and-profile-checks).
 
@@ -2866,7 +2870,7 @@ The destination verifies the signed `logout_token` using the provider’s public
 
 ### Review a profile on first sign-in
 
-The built-in `first broker login` flow checks the profile from an OpenID Connect or SAML provider against the destination realm’s profile rules. When a required field is missing or a value fails validation, the user can correct the profile before the server creates the local account. A trusted email retains its verification status when the address stays the same. An edited address starts unverified. A match with an existing account requires local sign-in to confirm the link.
+The built-in `first broker login` flow checks the profile from an OpenID Connect or SAML provider against the destination realm’s profile rules. When a required field needs a value or a correction, the user can update the profile before the server creates the local account. A trusted email retains its verification status when the address stays the same. An edited address starts unverified. A match with an existing account requires local sign-in to confirm the link.
 
 To always show the review page, copy the built-in flow, update its **Review Profile** execution and select the copy on the identity provider. This example uses the official admin client with the destination realm selected.
 
@@ -3088,7 +3092,7 @@ const settings = await source.realms.export({
 await destination.realms.create(settings)
 ```
 
-The export contains configuration only. Provision users separately, issue fresh application credentials and configure SMTP and identity-provider secrets on the destination. Update application URLs and issuer trust for the destination server. Treat the file as sensitive because custom attributes, mapper settings and URLs can contain private data.
+The export transfers realm configuration. To complete the move, provision users separately, issue fresh application credentials and configure SMTP and identity-provider secrets on the destination. Update application URLs and issuer trust for the destination server. Keep the export private because custom attributes, mapper settings and URLs can contain sensitive data.
 
 To add resources to an existing realm, use a partial import. This example adds a group hierarchy and looks up a nested group by its full path.
 
@@ -3139,6 +3143,12 @@ With the [consoles installed](#start-locally), sign-in forms can use the bundled
 Enable user and administrative event history independently through `events/config`. Set `eventsExpiration` in seconds and select the event types to keep. Administrative details are opt-in and can include personal data. The [event workflow](test/event-contract.mjs) demonstrates filtering and clearing each history.
 
 ## Embed the server
+
+The library imports use the package name `keycloak-protocol`. After `npm run build`,
+save this example as `discovery.mjs` in the repository root. Set
+`KC_BOOTSTRAP_ADMIN_PASSWORD` in your shell and run `node discovery.mjs`.
+The script prints the master realm's OpenID Connect discovery document and
+closes the server. Port `0` lets the operating system choose an available port.
 
 The library uses a fresh in-memory SQLite database by default. Pass a file path to persist realms, users, keys and sessions.
 
