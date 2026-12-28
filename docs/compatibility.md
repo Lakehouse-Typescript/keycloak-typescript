@@ -186,7 +186,7 @@ Email actions use single-use, server-stored tickets. Opening a link displays a f
 
 ### Language selection and fallback
 
-The [realm setup](../README.md#let-users-choose-a-language) controls the languages available for sign-in. With internationalization enabled, the server uses the first supported language from these sources, in order.
+The [realm setup](../GUIDE.md#let-users-choose-a-language) controls the languages available for sign-in. With internationalization enabled, the server uses the first supported language from these sources, in order.
 
 1. The explicit choice on the current form, carried by `kc_locale`.
 2. The signed-in user’s `locale` attribute, once the account is known.
@@ -258,7 +258,7 @@ Run `npm run test:verifiable-credentials -- --console` for the [shared API check
 
 ### Self-service account deletion
 
-The [setup guide](../README.md#let-users-delete-their-own-accounts) explains how to offer deletion as a choice. New realms and upgrades register `delete_account` with priority 60. The action starts disabled and the upgrade preserves existing settings.
+The [setup guide](../SIGN-IN.md#let-users-delete-their-own-accounts) explains how to offer deletion as a choice. New realms and upgrades register `delete_account` with priority 60. The action starts disabled and the upgrade preserves existing settings.
 
 | How the user arrives | What happens |
 | --- | --- |
@@ -275,7 +275,7 @@ Run `npm run test:delete-account` for the [Chromium workflow](../scripts/delete-
 
 ### Terms and Conditions
 
-The [setup guide](../README.md#ask-users-to-accept-terms) describes two independent settings. New realms and upgraded built-in flows start with both disabled. Existing custom flows keep their configured steps.
+The [setup guide](../SIGN-IN.md#ask-users-to-accept-terms) describes two independent settings. New realms and upgraded built-in flows start with both disabled. Existing custom flows keep their configured steps.
 
 | Realm configuration | Experience |
 | --- | --- |
@@ -291,7 +291,7 @@ Run `npm run test:terms` for the [Chromium and SMTP workflow](../scripts/terms.m
 
 ### Administrator-requested account updates
 
-The [setup example](../README.md#send-account-setup-steps-in-one-email) uses `PUT /admin/realms/{realm}/users/{user-id}/execute-actions-email`. Supply a nonempty list of enabled actions. The recipient confirms the request before the first change. The server runs each requested step once and follows the realm’s required action priorities.
+The [setup example](../SIGN-IN.md#send-account-setup-steps-in-one-email) uses `PUT /admin/realms/{realm}/users/{user-id}/execute-actions-email`. Supply a nonempty list of enabled actions. The recipient confirms the request before the first change. The server runs each requested step once and follows the realm’s required action priorities.
 
 | Action | Result |
 | --- | --- |
@@ -314,7 +314,7 @@ Run `npm run test:execute-actions` for the [Chrome and SMTP comparison](../scrip
 
 ### SMTP authentication and transport
 
-The server supports unauthenticated delivery, basic authentication and OAuth 2.0 with XOAUTH2. See the [mail setup guide](../README.md#email-verification-and-password-recovery) for realm and startup settings. Run `npm run test:smtp-oauth` locally or set the [reference variables](#compare-with-java) for a loopback Java instance. The [shared workflow](../test/smtp-oauth-contract.mjs) verifies the client credentials form, masked settings, a null reverse path, two connection tests, an account verification message and one fresh token after relay rejection. Both servers delivered four messages with two token requests and five SMTP authentication attempts.
+The server supports unauthenticated delivery, basic authentication and OAuth 2.0 with XOAUTH2. See the [mail setup guide](../SIGN-IN.md#email-verification-and-password-recovery) for realm and startup settings. Run `npm run test:smtp-oauth` locally or set the [reference variables](#compare-with-java) for a loopback Java instance. The [shared workflow](../test/smtp-oauth-contract.mjs) verifies the client credentials form, masked settings, a null reverse path, two connection tests, an account verification message and one fresh token after relay rejection. Both servers delivered four messages with two token requests and five SMTP authentication attempts.
 
 The TypeScript server restricts token requests to approved origins, accepts a direct response up to 256 KiB within five seconds and requires TLS for remote XOAUTH2 relays. Concurrent sends with matching settings share an in-flight request. Each server keeps up to 128 realm entries in memory and reuses tokens until their declared expiry or 24 hours, whichever comes first. A response without `expires_in` gets 60 seconds. The server retries authentication once with a fresh token. A failure during message submission ends that delivery attempt.
 
@@ -342,7 +342,7 @@ Run `npm run test:group-tree` for the API and delegated permission checks. Run `
 
 ### Offline realm files
 
-The [CLI examples](../README.md#move-realms-and-users-offline) use a separate database connection without opening an HTTP listener. The offline commands default to `data/export`. Startup import reads `data/import` and skips existing realms. For embedded startup pass `importRealm: { dir: 'data/import' }` to `createKeycloakServer`. You can select one file with `importRealm: { file: 'data/seed.json' }`.
+The [CLI examples](../GUIDE.md#move-realms-and-users-offline) use a separate database connection without opening an HTTP listener. The offline commands default to `data/export`. Startup import reads `data/import` and skips existing realms. For embedded startup pass `importRealm: { dir: 'data/import' }` to `createKeycloakServer`. You can select one file with `importRealm: { file: 'data/seed.json' }`.
 
 A directory uses `<name>-realm.json` and optional `<name>-users-<number>.json` files. Each user file contains `realm` and `users`. The importer checks file names and realm membership, processes the master realm first and reads numbered pages in numeric order. The selected realms share one transaction. A failure on a later page restores the previous contents. The directory exporter stages output in the destination, writes files with mode `0600` on POSIX systems and retires older numbered pages when re-exporting the same realm. Keep a separate backup of each version you want to retain.
 
@@ -352,7 +352,7 @@ The credential reader supports cleartext seed passwords, Argon2id 1.3 and PBKDF2
 
 WebAuthn transfers keep the original user ID, credential ID, public key, authenticator identifier, attestation format, transports and signature counter. The private key stays with the authenticator. Keep the same relying party (RP) ID across deployments. The exporter fills an empty `webAuthnPolicyRpId` or `webAuthnPolicyPasswordlessRpId` from registered keys. Each policy needs a single matching RP ID. For a Java export with an empty policy, set `KC_HOSTNAME` to the original HTTPS origin or supply the original RP ID in that policy. Embedded imports accept the origin through `hostname`. The next successful sign-in refreshes the device type and backup status.
 
-Recovery codes retain their numbering and the count of unused codes. Users with older sets bound to a TypeScript credential ID can keep using them locally. Ask these users to [generate a replacement set](../README.md#give-users-a-backup-sign-in-method) before exporting users. The exporter stops before publishing files if an older set still needs replacement.
+Recovery codes retain their numbering and the count of unused codes. Users with older sets bound to a TypeScript credential ID can keep using them locally. Ask these users to [generate a replacement set](../SIGN-IN.md#give-users-a-backup-sign-in-method) before exporting users. The exporter stops before publishing files if an older set still needs replacement.
 
 Run `npm run test:passkeys -- --migrate` with Chrome for a local sign-in after restore. With the Java distribution below, run `npm run test:realm-files-java -- --passkeys` to verify both WebAuthn methods on each server and compare counters. Use `npm run test:realm-files-java -- --recovery-codes` to verify a partially used set, rotate it in Java and use the next code in TypeScript.
 
@@ -376,7 +376,7 @@ An administrator can patch individual properties. Sending an explicit `attribute
 
 **Account updates.** Send a complete editable profile to `POST /realms/{realm}/account/` or `POST /realms/{realm}/account/v1alpha1/`. A successful edit returns 204. A validation error returns 400 with an `errors` array. Each entry contains a field name, a message key and the display name followed by any validator parameters. The account API serializes bounds as strings and uses JSON `null` for an open end. A single error also appears at the top level. A duplicate username or email returns 409 with the same structure.
 
-**Email updates.** In a realm with editable email addresses, `verifyEmail` requires verification at sign-in. A direct profile edit resets `emailVerified` when the address changes. Enable the `UPDATE_EMAIL` required action to make email read-only on the profile endpoint and offer the dedicated [email update flow](../README.md#email-verification-and-password-recovery). Realms that use the email address as the username keep that field under server control.
+**Email updates.** In a realm with editable email addresses, `verifyEmail` requires verification at sign-in. A direct profile edit resets `emailVerified` when the address changes. Enable the `UPDATE_EMAIL` required action to make email read-only on the profile endpoint and offer the dedicated [email update flow](../SIGN-IN.md#email-verification-and-password-recovery). Realms that use the email address as the username keep that field under server control.
 
 **Event privacy.** Enabling storage of `UPDATE_PROFILE` events records the previous and updated values of changed account-visible fields, including names, email and custom attributes. Grant event history access to trusted administrators and choose a retention period appropriate for that data. The event uses client ID `account`, carries the user's session ID and sets `context` to `ACCOUNT`. Fields use `previous_` and `updated_` prefixes. Multiple values are joined with `::`. An unchanged submission records just the context. Reordering an existing list preserves its stored order. The edit and the event commit in one transaction.
 
@@ -400,7 +400,7 @@ The components API stores registration policies under `org.keycloak.services.cli
 
 #### Trusted hosts
 
-The [registration example](../README.md#limit-registration-to-trusted-hosts) uses separate lists for deployment servers and application URLs. Each `trusted-hosts` component enables both checks by default.
+The [registration example](../CLIENTS.md#limit-registration-to-trusted-hosts) uses separate lists for deployment servers and application URLs. Each `trusted-hosts` component enables both checks by default.
 
 | Setting | When the server checks it |
 | --- | --- |
@@ -423,7 +423,7 @@ Fresh realms include the profile, email, basic, role, authentication context and
 
 #### Parameterized client scopes
 
-[Create an optional project scope](../README.md#ask-for-access-to-specific-projects) with `parameterized-scopes` or `parameterized-scopes:v1` enabled. The CLI also honors `KC_FEATURES_DISABLED`. Server information lists the feature, parameter types and four mapper providers. Realm defaults and client defaults accept static scopes. A scope assigned as a default can become parameterized after its default assignments are removed.
+[Create an optional project scope](../CLIENTS.md#ask-for-access-to-specific-projects) with `parameterized-scopes` or `parameterized-scopes:v1` enabled. The CLI also honors `KC_FEATURES_DISABLED`. Server information lists the feature, parameter types and four mapper providers. Realm defaults and client defaults accept static scopes. A scope assigned as a default can become parameterized after its default assignments are removed.
 
 | Parameter type | Accepted value | Default mapper output |
 | --- | --- | --- |
@@ -444,7 +444,7 @@ Run `npm run test:parameterized-scopes` for the [shared API contract](../test/pa
 
 #### Requested claims and response fields
 
-The [shared sign-in workflow](../test/requested-claims-contract.mjs) uses the OIDC discovery fields `claims_parameter_supported` and `claims_supported`. The [README example](../README.md#request-individual-claims-during-sign-in) demonstrates the two independent sections, `id_token` and `userinfo`. Each mapper requires explicit configuration.
+The [shared sign-in workflow](../test/requested-claims-contract.mjs) uses the OIDC discovery fields `claims_parameter_supported` and `claims_supported`. The [README example](../CLIENTS.md#request-individual-claims-during-sign-in) demonstrates the two independent sections, `id_token` and `userinfo`. Each mapper requires explicit configuration.
 
 | Mapper | Behavior |
 | --- | --- |
@@ -495,7 +495,7 @@ Application sign-out and revocation invalidate the affected sessions on this ser
 
 ### Management interface
 
-The [monitoring example](../README.md#monitor-the-server) enables a separate listener. Use `KC_HTTP_MANAGEMENT_HOST` and `KC_HTTP_MANAGEMENT_PORT` to select its bind address. The defaults are the application host and port 9000. `KC_HTTP_MANAGEMENT_RELATIVE_PATH=/ops` serves `/ops/metrics` and `/ops/health`. Each listener serves the selected endpoints directly. In an embedded server select `management.health` as `'management'`, `'application'`, `'both'` or `false`. Setting `KC_HEALTH_ENABLED=false` disables probes. `KC_LEGACY_OBSERVABILITY_INTERFACE=true` places enabled monitoring endpoints on the application listener.
+The [monitoring example](../GUIDE.md#monitor-the-server) enables a separate listener. Use `KC_HTTP_MANAGEMENT_HOST` and `KC_HTTP_MANAGEMENT_PORT` to select its bind address. The defaults are the application host and port 9000. `KC_HTTP_MANAGEMENT_RELATIVE_PATH=/ops` serves `/ops/metrics` and `/ops/health`. Each listener serves the selected endpoints directly. In an embedded server select `management.health` as `'management'`, `'application'`, `'both'` or `false`. Setting `KC_HEALTH_ENABLED=false` disables probes. `KC_LEGACY_OBSERVABILITY_INTERFACE=true` places enabled monitoring endpoints on the application listener.
 
 The management listener inherits application TLS and client certificate policy. Set `KC_HTTPS_MANAGEMENT_CERTIFICATE_FILE` and `KC_HTTPS_MANAGEMENT_CERTIFICATE_KEY_FILE` together for a separate PEM certificate and key. Encrypted keys use `KC_HTTPS_MANAGEMENT_CERTIFICATE_KEY_FILE_PASSWORD`. Use `KC_HTTPS_MANAGEMENT_CLIENT_AUTH` with the shared trust anchors to select `none`, `request` or `required`. For a trusted private HTTP listener, choose `KC_HTTP_MANAGEMENT_SCHEME=http`. The embedded API accepts `management.https` with the same options as `https`.
 
@@ -516,7 +516,7 @@ Run `npm run test:management` locally or `npm run test:java -- --management` wit
 
 ### Pairwise subjects
 
-The [mapper](../src/pairwise.ts) implements the Keycloak 26.8.4 SHA-256 pairwise subject calculation. The inputs are the sector host, the realm's user ID and the stored `pairwiseSubAlgorithmSalt`. Java formats the result as a version 3 name-based UUID. Host spelling, including case, matters. Ports and paths can vary. [Configuration examples](../README.md#give-each-application-a-private-subject) cover direct mappers, shared scopes and dynamic registration.
+The [mapper](../src/pairwise.ts) implements the Keycloak 26.8.4 SHA-256 pairwise subject calculation. The inputs are the sector host, the realm's user ID and the stored `pairwiseSubAlgorithmSalt`. Java formats the result as a version 3 name-based UUID. Host spelling, including case, matters. Ports and paths can vary. [Configuration examples](../CLIENTS.md#give-each-application-a-private-subject) cover direct mappers, shared scopes and dynamic registration.
 
 Each client can have one pairwise mapper across its own settings and assigned scopes. A default scope applies on each sign-in. An optional scope applies when requested and granted. Dynamic registration preserves the mapper and salt when an update keeps `subject_type` set to `pairwise`. Selecting `public` removes the client's own mapper. Administration and realm transfers preserve the salt. Store exports securely.
 
@@ -530,7 +530,7 @@ The [shared checks](../test/pairwise-contract.mjs) cover previews, normal and li
 
 Fresh realms provide the 16 client scope names from Keycloak 26.8.4. The [shared comparison](../test/microprofile-contract.mjs) also checks all 31 built-in OpenID Connect mapper templates in server information, including their configurations. The template catalog describes the available mappings. A session note mapper emits a claim when its source note is present.
 
-The optional [MicroProfile JWT scope](../README.md#request-microprofile-jwt-claims) maps the username to `upn` and effective realm roles to `groups`. The server omits `groups` when the effective role set is empty. The comparison checks client role filtering, inheritance through parent groups, a membership change on refresh and the three Admin Console token previews.
+The optional [MicroProfile JWT scope](../CLIENTS.md#request-microprofile-jwt-claims) maps the username to `upn` and effective realm roles to `groups`. The server omits `groups` when the effective role set is empty. The comparison checks client role filtering, inheritance through parent groups, a membership change on refresh and the three Admin Console token previews.
 
 Enabling service accounts assigns `service_account` as a default client scope and keeps its name out of the visible token scope. Disabling service accounts removes the assignment. The following behavior applies to client credentials grants using this scope.
 
@@ -548,7 +548,7 @@ Run `npm run test:microprofile` for the API checks and `npm run test:microprofil
 
 ### Admin API tokens
 
-The [shared Java and TypeScript checks](../test/admin-token-contract.mjs) cover password, refresh and service account grants. The [client setup guide](../README.md#authorize-a-client-for-the-admin-rest-api) shows how to give an automation client a scoped read role.
+The [shared Java and TypeScript checks](../test/admin-token-contract.mjs) cover password, refresh and service account grants. The [client setup guide](../CLIENTS.md#authorize-a-client-for-the-admin-rest-api) shows how to give an automation client a scoped read role.
 
 The default `admin-cli` access token for a password grant contains `iss`, `aud`, `azp`, `iat`, `exp`, `jti`, `sid`, `typ` and `scope`. The Admin REST API checks the issuer's admin audience and the exact `kc-admin-api` scope. A master administrator uses the master audience when managing a different realm. The admin console uses PKCE S256.
 
@@ -560,7 +560,7 @@ Run `npm run test:admin-tokens` locally. For a comparison with a disposable Keyc
 
 ### Lightweight access tokens
 
-The [setup example](../README.md#keep-profile-data-out-of-access-tokens) uses `client.use.lightweight.access.token.enabled`. Set it to `"true"` on the issuing client, or select the `use-lightweight-access-token` executor in a client policy. Policies can select a grant type. Refresh evaluates the current policy for the refresh grant. Existing tokens keep their original type when client settings change.
+The [setup example](../CLIENTS.md#keep-profile-data-out-of-access-tokens) uses `client.use.lightweight.access.token.enabled`. Set it to `"true"` on the issuing client, or select the `use-lightweight-access-token` executor in a client policy. Policies can select a grant type. Refresh evaluates the current policy for the refresh grant. Existing tokens keep their original type when client settings change.
 
 | Destination | Mapper selection |
 | --- | --- |
@@ -584,7 +584,7 @@ The [shared workflow](../test/lightweight-contract.mjs) runs with the API suites
 
 ### Mutual TLS
 
-The [service example](../README.md#authenticate-a-service-with-mutual-tls) uses [RFC 8705](https://www.rfc-editor.org/rfc/rfc8705.html). The server runs one HTTP or HTTPS listener. The HTTPS listener uses TLS 1.2 or later. Configure trusted client CA certificates for `request` or `required` mode. By default the listener uses the TLS peer certificate. [Forwarded certificate lookup](#forwarded-client-certificates) is opt-in. With client authentication enabled it disables TLS session tickets so each new connection supplies its intermediate certificates. HTTP keep-alive remains available. Discovery follows Java by advertising `tls_client_auth`, certificate binding and the endpoint aliases on the issuer origin. Use the HTTPS listener for those operations.
+The [service example](../CLIENTS.md#authenticate-a-service-with-mutual-tls) uses [RFC 8705](https://www.rfc-editor.org/rfc/rfc8705.html). The server runs one HTTP or HTTPS listener. The HTTPS listener uses TLS 1.2 or later. Configure trusted client CA certificates for `request` or `required` mode. By default the listener uses the TLS peer certificate. [Forwarded certificate lookup](#forwarded-client-certificates) is opt-in. With client authentication enabled it disables TLS session tickets so each new connection supplies its intermediate certificates. HTTP keep-alive remains available. Discovery follows Java by advertising `tls_client_auth`, certificate binding and the endpoint aliases on the issuer origin. Use the HTTPS listener for those operations.
 
 | Setting | Behavior |
 | --- | --- |
@@ -606,7 +606,7 @@ OAuth client authentication supports direct TLS and trusted proxies with subject
 
 #### Forwarded client certificates
 
-The [proxy configuration](../README.md#forward-client-certificates-from-a-trusted-proxy) applies to X.509 browser and direct-grant sign-in, `client-x509` authentication, and certificate-bound tokens. It also supports browser sign-in without a certificate. The server selects the identity once per HTTP request, so a persistent gateway connection can carry requests from different clients.
+The [proxy configuration](../CLIENTS.md#forward-client-certificates-from-a-trusted-proxy) applies to X.509 browser and direct-grant sign-in, `client-x509` authentication, and certificate-bound tokens. It also supports browser sign-in without a certificate. The server selects the identity once per HTTP request, so a persistent gateway connection can carry requests from different clients.
 
 | Provider | Default request format |
 | --- | --- |
@@ -637,9 +637,9 @@ The Linux fixtures use OpenSSL and the binaries for the selected providers. Set 
 
 ### X.509 user authentication
 
-The [direct grant example](../README.md#sign-in-a-user-with-an-x509-certificate) uses `direct-grant-auth-x509-username` as the first required execution in a top-level flow. Bind it through the client’s `direct_grant` override or the realm’s `directGrantFlow`. A required password step checks the account selected by the certificate. The flow also applies OTP, access conditions, session limits, account status and required actions. The authentication method mapper can include a configured reference for each completed step.
+The [direct grant example](../CLIENTS.md#sign-in-a-user-with-an-x509-certificate) uses `direct-grant-auth-x509-username` as the first required execution in a top-level flow. Bind it through the client’s `direct_grant` override or the realm’s `directGrantFlow`. A required password step checks the account selected by the certificate. The flow also applies OTP, access conditions, session limits, account status and required actions. The authentication method mapper can include a configured reference for each completed step.
 
-The [browser example](../README.md#offer-certificate-sign-in-in-the-browser) binds a copied flow through the client’s `browser` override. Set `browserFlow` to the flow alias for a realm-wide default. Place one active `auth-x509-client-username-form` execution at the top level. Both browser and direct grant executions use the identity sources and certificate checks below.
+The [browser example](../CLIENTS.md#offer-certificate-sign-in-in-the-browser) binds a copied flow through the client’s `browser` override. Set `browserFlow` to the flow alias for a realm-wide default. Place one active `auth-x509-client-username-form` execution at the top level. Both browser and direct grant executions use the identity sources and certificate checks below.
 
 | Browser execution | Behavior |
 | --- | --- |
@@ -670,7 +670,7 @@ The [shared Java and TypeScript workflow](../test/x509-contract.mjs) checks all 
 
 #### Certificate status checks
 
-Apply the [listener and execution settings](../README.md#check-whether-a-user-certificate-has-been-revoked) to browser and direct-grant user authentication. The server verifies the TLS chain before checking the leaf certificate against the selected sources. When both CRL and OCSP checks are enabled, it evaluates the CRL first. Each browser confirmation and subsequent form submission checks the certificate again. Existing sessions and issued tokens follow their own lifetimes and revocation policies.
+Apply the [listener and execution settings](../CLIENTS.md#check-whether-a-user-certificate-has-been-revoked) to browser and direct-grant user authentication. The server verifies the TLS chain before checking the leaf certificate against the selected sources. When both CRL and OCSP checks are enabled, it evaluates the CRL first. Each browser confirmation and subsequent form submission checks the certificate again. Existing sessions and issued tokens follow their own lifetimes and revocation policies.
 
 | Setting | Behavior |
 | --- | --- |
@@ -689,7 +689,7 @@ The [shared status workflow](../test/x509-revocation.mjs) uses OpenSSL to issue 
 
 ### DPoP token binding
 
-The [application example](../README.md#bind-tokens-to-a-client-key-with-dpop) uses [RFC 9449](https://www.rfc-editor.org/rfc/rfc9449.html). Discovery lists the supported asymmetric algorithms in `dpop_signing_alg_values_supported`. A valid proof at the token endpoint selects DPoP for that grant. To require one, set `dpop.bound.access.tokens` to `"true"` or register with `dpop_bound_access_tokens: true`. Use authorization code flow for browser clients that require DPoP. Implicit and hybrid flows return `unauthorized_client` for those clients.
+The [application example](../CLIENTS.md#bind-tokens-to-a-client-key-with-dpop) uses [RFC 9449](https://www.rfc-editor.org/rfc/rfc9449.html). Discovery lists the supported asymmetric algorithms in `dpop_signing_alg_values_supported`. A valid proof at the token endpoint selects DPoP for that grant. To require one, set `dpop.bound.access.tokens` to `"true"` or register with `dpop_bound_access_tokens: true`. Use authorization code flow for browser clients that require DPoP. Implicit and hybrid flows return `unauthorized_client` for those clients.
 
 | Operation | Proof handling |
 | --- | --- |
@@ -708,7 +708,7 @@ Run `npm run test:dpop` for [direct and pushed browser flows](../scripts/dpop.mj
 
 #### DPoP nonce challenges
 
-The [optional nonce setting](../README.md#require-a-server-nonce-in-dpop-proofs) adds the challenge exchange in [RFC 9449 sections 8 and 9](https://www.rfc-editor.org/rfc/rfc9449.html#section-8). The Java 26.8.4 comparison runs with the default time and single-use checks.
+The [optional nonce setting](../CLIENTS.md#require-a-server-nonce-in-dpop-proofs) adds the challenge exchange in [RFC 9449 sections 8 and 9](https://www.rfc-editor.org/rfc/rfc9449.html#section-8). The Java 26.8.4 comparison runs with the default time and single-use checks.
 
 | Request | Challenge when a valid proof needs a nonce |
 | --- | --- |
@@ -731,7 +731,7 @@ Run `npm run test:docker` locally or `node scripts/java.mjs --docker` with `KEYC
 
 ### Realm client authentication
 
-The [realm binding](../README.md#choose-a-realms-client-authentication-methods) uses `clientAuthenticationFlow` and a top-level `client-flow`. The [shared check](../test/client-auth-flow-contract.mjs) passed on Java Keycloak 26.8.4 and TypeScript with SQLite, PostgreSQL and MySQL. It covers the built-in execution order, copying, creation, renaming a bound flow, binding changes and restoration. It submits HTTP Basic, form secrets, public client IDs, private key JWTs and shared secret JWTs. The [mutual TLS](../test/mtls-contract.mjs) and [federated issuer](../test/federated-client-contract.mjs) workflows change the binding around a registered service and verify access with its credentials.
+The [realm binding](../CLIENTS.md#choose-a-realms-client-authentication-methods) uses `clientAuthenticationFlow` and a top-level `client-flow`. The [shared check](../test/client-auth-flow-contract.mjs) passed on Java Keycloak 26.8.4 and TypeScript with SQLite, PostgreSQL and MySQL. It covers the built-in execution order, copying, creation, renaming a bound flow, binding changes and restoration. It submits HTTP Basic, form secrets, public client IDs, private key JWTs and shared secret JWTs. The [mutual TLS](../test/mtls-contract.mjs) and [federated issuer](../test/federated-client-contract.mjs) workflows change the binding around a registered service and verify access with its credentials.
 
 A disabled client method returns HTTP 401 with `invalid_client` for token requests, introspection, revocation and device authorization. Pushed authorization returns HTTP 401 with `invalid_request`. OpenID Connect discovery advertises the installed protocol methods across binding changes. The default list matches Java and omits `none`. Public clients continue to identify themselves by client ID through the `client-secret` execution.
 
@@ -741,7 +741,7 @@ Run `npm run test:client-auth-flow` locally. With `KEYCLOAK_HOME` set to a dedic
 
 ### JWT client authentication
 
-The [service example](../README.md#authenticate-a-service-with-a-signed-jwt) uses a private key. Each confidential client selects one authenticator. For existing clients, the default is `client-secret`.
+The [service example](../CLIENTS.md#authenticate-a-service-with-a-signed-jwt) uses a private key. Each confidential client selects one authenticator. For existing clients, the default is `client-secret`.
 
 | Admin provider | OpenID Connect method | Verification material |
 | --- | --- | --- |
@@ -759,7 +759,7 @@ The [shared workflow](../test/client-assertion-contract.mjs) compares provider d
 
 ### Federated client authentication
 
-The [workload example](../README.md#authenticate-a-workload-with-an-external-issuer) selects **Signed JWT - Federated**. The external JWT authenticates the client. A service account grant produces a token for the local service account. A [JWT authorization grant](#jwt-authorization-grants) separately identifies a linked user.
+The [workload example](../CLIENTS.md#authenticate-a-workload-with-an-external-issuer) selects **Signed JWT - Federated**. The external JWT authenticates the client. A service account grant produces a token for the local service account. A [JWT authorization grant](#jwt-authorization-grants) separately identifies a linked user.
 
 Keycloak 26.8.4 enables `client-auth-federated` and `kubernetes-service-accounts` by default. Disable either feature with `KC_FEATURES_DISABLED` or set the corresponding embedded option `oidc.clientAuthFederated` or `oidc.kubernetesServiceAccounts` to `false`.
 
@@ -782,7 +782,7 @@ The admin console reads the client’s secret metadata as part of the credential
 
 ### Private Kubernetes metadata
 
-The TypeScript server uses [explicit cluster configuration](../README.md#read-private-kubernetes-metadata) for mounted credentials. The Java reference can detect its in-cluster volume automatically. Each entry in `kubernetesClusters` binds an exact HTTPS `issuer` to an HTTPS `apiServer` base, which defaults to the issuer. Set `realms` to an array of allowed realm names to restrict access. Omitting it authorizes all realms. The CLI accepts a JSON array in `KC_KUBERNETES_CLUSTERS_FILE` with the same file-based settings.
+The TypeScript server uses [explicit cluster configuration](../CLIENTS.md#read-private-kubernetes-metadata) for mounted credentials. The Java reference can detect its in-cluster volume automatically. Each entry in `kubernetesClusters` binds an exact HTTPS `issuer` to an HTTPS `apiServer` base, which defaults to the issuer. Set `realms` to an array of allowed realm names to restrict access. Omitting it authorizes all realms. The CLI accepts a JSON array in `KC_KUBERNETES_CLUSTERS_FILE` with the same file-based settings.
 
 - Provide absolute paths in `tokenFile` and `caFile`. The reader service account’s JWT must match the configured issuer. The server checks any expiry and start time before presenting the token to the API. Kubernetes authenticates the reader.
 - An embedded server can use `tokenProvider: (signal: AbortSignal) => string | Promise<string>` in place of `tokenFile` and a PEM `ca` string or Buffer in place of `caFile`. Each metadata request has a five-second deadline. Keep credentials in the server configuration and use the issuer or discovery URL in the realm.
@@ -793,7 +793,7 @@ Run `npm run test:kubernetes` for the private HTTPS fixture and rotation checks.
 
 ### JWT authorization grants
 
-The [linked-user example](../README.md#authorize-a-linked-user-with-a-jwt) uses `urn:ietf:params:oauth:grant-type:jwt-bearer`. The grant is enabled by default in Keycloak 26.8.4 and this implementation. To disable issuance and remove it from discovery, set `KC_FEATURES_DISABLED=jwt-authorization-grant` or pass `oidc: { jwtAuthorizationGrant: false }`. Administrators can retain provider and client settings across this change.
+The [linked-user example](../CLIENTS.md#authorize-a-linked-user-with-a-jwt) uses `urn:ietf:params:oauth:grant-type:jwt-bearer`. The grant is enabled by default in Keycloak 26.8.4 and this implementation. To disable issuance and remove it from discovery, set `KC_FEATURES_DISABLED=jwt-authorization-grant` or pass `oidc: { jwtAuthorizationGrant: false }`. Administrators can retain provider and client settings across this change.
 
 Use a dedicated `jwt-authorization-grant` provider or set `jwtAuthorizationGrantEnabled` to `"true"` on an OIDC provider. Each enabled issuer has one provider per realm. Set the confidential client's `oauth2.jwt.authorization.grant.enabled` to `"true"` and list the allowed aliases in `oauth2.jwt.authorization.grant.idp`, separated by `##`. Dynamic registration supports the grant type. Administrators assign the provider list separately.
 
@@ -814,7 +814,7 @@ The [shared contract](../test/jwt-grant-contract.mjs) checks the dedicated and O
 
 ### Backchannel authentication
 
-The [CIBA workflow](../test/ciba-contract.mjs) compares discovery, dynamic registration, approval, cancellation, denial, polling delays, ping delivery, signed authentication requests, access and ID token verification, and refresh against Keycloak 26.8.4. See [the setup example](../README.md#approve-sign-in-on-another-device).
+The [CIBA workflow](../test/ciba-contract.mjs) compares discovery, dynamic registration, approval, cancellation, denial, polling delays, ping delivery, signed authentication requests, access and ID token verification, and refresh against Keycloak 26.8.4. See [the setup example](../CLIENTS.md#approve-sign-in-on-another-device).
 
 The built-in resolver uses `login_hint` with the username or a unique email when email login is enabled. The realm attributes `cibaExpiresIn` and `cibaInterval` default to 120 and 5 seconds. An interval of zero enables immediate polling. The response advertises the realm lifetime. A shorter `requested_expiry` shortens the approval window, and this server caps that window at the realm lifetime. Treat `auth_req_id` as an opaque value. TypeScript issues a random handle and stores its digest. Java uses an encrypted JWT.
 
@@ -962,7 +962,7 @@ Session expiration uses the configured timestamps. The server checks them on acc
 
 ### Fine-grained admin permissions V2
 
-The server enables V2 by default. Each realm starts with delegated permissions off. Set `adminPermissionsEnabled` to `true` on realm creation or update, then read `adminPermissionsClient.id` from the realm. The [reviewer example](../README.md#give-a-reviewer-access-to-one-user) uses the official admin client. In the Admin Console, open **Permissions** to review the policies and edit their scope permissions.
+The server enables V2 by default. Each realm starts with delegated permissions off. Set `adminPermissionsEnabled` to `true` on realm creation or update, then read `adminPermissionsClient.id` from the realm. The [reviewer example](../AUTHORIZATION.md#give-a-reviewer-access-to-one-user) uses the official admin client. In the Admin Console, open **Permissions** to review the policies and edit their scope permissions.
 
 The resource server publishes five resource types and 18 distinct scopes. Create a policy to identify the callers, then associate it with a scope permission. Set `resourceType` to `Users`, `Groups`, `Clients`, `Roles` or `Organizations`. Use the realm object's ID in `resources`. An empty list grants the scope across that type. A specific permission takes precedence over a type-wide permission for the same scope. Applicable permissions use unanimous decisions. Grant `view` for reading and `manage` for changes. The `query-users`, `query-groups` and `query-clients` roles let callers search for objects they can view.
 
@@ -1064,7 +1064,7 @@ The [audience contract](../test/uma-audience-contract.mjs) compares signed claim
 | Step | Mapper source | Audience behavior |
 | --- | --- | --- |
 | Initial UMA grant | Resource server and its default scopes | When the mapped audience already includes the resource server, the full audience is preserved. Otherwise the server becomes the sole audience. |
-| Renewal | Issuing application | The current application mappers supply the audience. Add an [audience mapper](../README.md#keep-an-api-in-the-audience-after-renewal) to keep the resource server eligible for introspection. |
+| Renewal | Issuing application | The current application mappers supply the audience. Add an [audience mapper](../AUTHORIZATION.md#keep-an-api-in-the-audience-after-renewal) to keep the resource server eligible for introspection. |
 | Refresh token | Grant being renewed | The realm issuer is `aud`. The `aud_x` claim records the mapped access audience before the initial UMA audience adjustment. |
 | Introspection with `requesting_party_token` | Signed metadata | The default audience check also applies to this hint. An eligible caller receives token metadata and any permissions, including both `rsid` and `resource_id`. |
 
@@ -1163,7 +1163,7 @@ Access to profiles and policies uses `view-realm` and `manage-realm`. Secret ope
 
 #### URI and session policies
 
-The [shared workflow](../test/uri-policy-contract.mjs) exercises all 24 URI fields, dynamic registration, direct and pushed authorization requests and refresh responses against Java and TypeScript. The [portal example](../README.md#limit-client-redirects-and-require-sign-in-parameters) combines two executors.
+The [shared workflow](../test/uri-policy-contract.mjs) exercises all 24 URI fields, dynamic registration, direct and pushed authorization requests and refresh responses against Java and TypeScript. The [portal example](../SESSIONS.md#limit-client-redirects-and-require-sign-in-parameters) combines two executors.
 
 `secure-client-uris-pattern` checks the values supplied at creation or update. Omit `client-uri-fields` or supply an empty list to check all fields. For a selected list, use the exact names in the [field catalog](../src/client-policy-catalog.ts). The executor skips unrecognized names. Each value must match at least one complete expression in `allowed-patterns`. TypeScript uses RE2 syntax and Java uses Java Pattern syntax. Both skip invalid expressions and require at least one usable pattern for a populated field.
 
@@ -1182,7 +1182,7 @@ Each entry in `request.uris` and `post.logout.redirect.uris` is checked separate
 
 #### Intent binding
 
-The [intent binding example](../README.md#verify-an-intent-before-sign-in) uses `intent-client-bind-checker`. Configure both `intent-name` and `intent-client-bind-check-endpoint` in the profile JSON. The Keycloak 26.8.4 editor catalog lists the endpoint, and the Java executor also reads the claim name.
+The [intent binding example](../SESSIONS.md#verify-an-intent-before-sign-in) uses `intent-client-bind-checker`. Configure both `intent-name` and `intent-client-bind-check-endpoint` in the profile JSON. The Keycloak 26.8.4 editor catalog lists the endpoint, and the Java executor also reads the claim name.
 
 The verifier receives a JSON POST containing only the client ID and the essential ID token claim's single string value. The server uses a dedicated origin list and requires a direct successful response with a boolean `is_bound`. All checks for one request share a five-second deadline. The response limit is 256 KiB. Each configured verifier must approve.
 
@@ -1217,7 +1217,7 @@ Each executor reads one top-level claim by its exact name. A missing or blank `a
 
 #### Token exchange scope restrictions
 
-The [scope policy example](../README.md#limit-scopes-during-token-exchange) enables `downscope-assertion-grant-enforcer` for standard token exchange. Both this executor and `jwt-claim-enforcer` run on the verified subject access token in profile order. This implementation covers their token exchange behavior. JWT bearer authorization grants remain separate work.
+The [scope policy example](../SESSIONS.md#limit-scopes-during-token-exchange) enables `downscope-assertion-grant-enforcer` for standard token exchange. Both this executor and `jwt-claim-enforcer` run on the verified subject access token in profile order. This implementation covers their token exchange behavior. JWT bearer authorization grants remain separate work.
 
 | Input | Effect |
 | --- | --- |
@@ -1233,7 +1233,7 @@ The [follow-up checks](../test/downscope.test.mjs) cover a deliberate difference
 
 #### Client roles and updater identity
 
-The [role and group workflow](../test/policy-identity-contract.mjs) compares administrative changes, dynamic registration and password grants with Java Keycloak 26.8.4. The [policy example](../README.md#apply-a-client-policy-by-role-or-group) combines two conditions in strict mode.
+The [role and group workflow](../test/policy-identity-contract.mjs) compares administrative changes, dynamic registration and password grants with Java Keycloak 26.8.4. The [policy example](../SESSIONS.md#apply-a-client-policy-by-role-or-group) combines two conditions in strict mode.
 
 | Condition | What matches |
 | --- | --- |
@@ -1250,7 +1250,7 @@ The `allowed-protocol-mappers` executor checks single and bulk additions on a cl
 
 #### Policy-selected browser flows
 
-The [configuration example](../README.md#select-a-sign-in-flow-by-authentication-context) pairs the `acr-condition` condition with the `auth-flow-enforcer` executor. For OpenID Connect authorization, policies match names from both `acr_values` and `claims.id_token.acr`, including `value` and `values`. The client default supplies missing choices and the client minimum filters them. An essential claim still takes precedence when choosing the token’s `acr`.
+The [configuration example](../SIGN-IN.md#select-a-sign-in-flow-by-authentication-context) pairs the `acr-condition` condition with the `auth-flow-enforcer` executor. For OpenID Connect authorization, policies match names from both `acr_values` and `claims.id_token.acr`, including `value` and `values`. The client default supplies missing choices and the client minimum filters them. An essential claim still takes precedence when choosing the token’s `acr`.
 
 A matching selector uses a top-level browser flow alias. The last selection replaces the alias and optional level together. A selected level can trigger additional steps in the flow. Completing the flow credits at least that level to the grant. Refresh retains the grant level. Reuse on a later sign-in follows the separate timers on the flow’s level conditions.
 
@@ -1270,7 +1270,7 @@ The realm publishes active and passive RS256 certificates in SAML metadata and p
 
 #### Signed SAML metadata
 
-The [realm example](../README.md#sign-the-realm-metadata) signs the identity provider descriptor. The [broker example](../README.md#sign-in-through-a-saml-identity-provider) signs the service provider descriptor independently of the authentication request policy. Both use the active RS256 provider, exclusive XML canonicalization and an enveloped signature over the root `EntityDescriptor` ID. Verify that signature using a trusted copy of the signing certificate. Metadata import reads the supplied settings and public certificates. Establish trust in the metadata source separately.
+The [realm example](../AUTHORIZATION.md#sign-the-realm-metadata) signs the identity provider descriptor. The [broker example](../PROVIDERS.md#sign-in-through-a-saml-identity-provider) signs the service provider descriptor independently of the authentication request policy. Both use the active RS256 provider, exclusive XML canonicalization and an enveloped signature over the root `EntityDescriptor` ID. Verify that signature using a trusted copy of the signing certificate. Metadata import reads the supplied settings and public certificates. Establish trust in the metadata source separately.
 
 | Descriptor | Signing settings | Cache duration in seconds |
 | --- | --- | --- |
@@ -1288,7 +1288,7 @@ Run `npm run test:saml-descriptor` to exercise the [shared Java comparison](../t
 
 #### SAML certificate rotation
 
-The [configuration guide](../README.md#follow-certificate-rotation-through-saml-metadata) covers the two independent metadata switches. Enabling one makes that descriptor the sole key source for its connection. The configured HTTPS origin and the operator of the descriptor establish trust. The server checks the expected entity and role and uses the descriptor’s contents directly, including when the document carries an XML signature. Same-server realm and broker descriptors resolve locally with the current database connection.
+The [configuration guide](../PROVIDERS.md#follow-certificate-rotation-through-saml-metadata) covers the two independent metadata switches. Enabling one makes that descriptor the sole key source for its connection. The configured HTTPS origin and the operator of the descriptor establish trust. The server checks the expected entity and role and uses the descriptor’s contents directly, including when the document carries an XML signature. Same-server realm and broker descriptors resolve locally with the current database connection.
 
 A single `EntityDescriptor` or one matching direct child of `EntitiesDescriptor` must contain one matching SAML 2.0 role. Each of up to 64 key descriptors supplies its first X.509 certificate. The server accepts current RSA certificates of at least 2048 bits. The `use` attribute selects signing or encryption. An omitted value permits both. Signature verification tries eligible signing keys, and encryption uses the first eligible encryption key. A missing required key fails the operation. Java Keycloak 26.8.4 requires `Name` when reading a requested attribute, including when its own exporter emitted only `FriendlyName`.
 
@@ -1407,7 +1407,7 @@ Migration `052-saml-scopes` creates missing `saml_organization` and `AuthnContex
 
 The [shared context tests](../test/saml-context-contract.mjs) compare `exact`, `minimum`, `maximum` and `better` with Java. The client attribute `acr.loa.map` maps context URIs to numeric levels. The realm can provide a fallback by mapping reference names to levels in `acr.loa.map` and to URIs in `acr.uri.map`. The client can set a floor with `minimum.acr.value`.
 
-The ordinary flow emits `urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified`. With an empty assurance map, requested class references leave that behavior unchanged. With a configured map, the first compatible choice determines the requested level. An incompatible request produces a signed `NoAuthnContext` response. A request above the ordinary flow's baseline level of 1 ends with HTTP 400. For stronger requests, configure a [step-up flow](../README.md#ask-for-a-stronger-sign-in) and assign the `AuthnContextClassRef` client scope.
+The ordinary flow emits `urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified`. With an empty assurance map, requested class references leave that behavior unchanged. With a configured map, the first compatible choice determines the requested level. An incompatible request produces a signed `NoAuthnContext` response. A request above the ordinary flow's baseline level of 1 ends with HTTP 400. For stronger requests, configure a [step-up flow](../SIGN-IN.md#ask-for-a-stronger-sign-in) and assign the `AuthnContextClassRef` client scope.
 
 With a recorded level, the mapper emits the selected context URI when the user has achieved that level or higher. When the request leaves the context open, the mapper uses the first URI in alphabetical order at the achieved level. The [Chrome comparison](../scripts/assurance.mjs) verifies signatures on the response and assertion, request correlation and the emitted URI for a password session that completes OTP, then requests a lower level and finally leaves the choice open.
 
@@ -1429,7 +1429,7 @@ Administrators register hostnames under `clients/{id}/nodes`. Each registration 
 
 `manage-clients` authorizes node changes, availability checks and client pushes. Realm pushes use `manage-realm`. The server signs adapter actions with RS256 and a 30-second expiration. It checks the final origin against `clientAdminOrigins` before delivery and reports blocked or unavailable destinations in `failedRequests`. The notification batch allows four concurrent requests, a three-second timeout per request and a ten-second overall deadline. A push sends the current revocation time. Change `notBefore` first to set a new cutoff.
 
-Applications use form-encoded POST requests to `/realms/{realm}/clients-managements/register-node` and `/realms/{realm}/clients-managements/unregister-node`. The [application example](../README.md#register-an-application-instance) uses `client_cluster_host` with a confidential client. The [shared workflow](../test/node-management-contract.mjs) exercises HTTP Basic and form authentication, IPv4, IPv6, repeated removal and successful and rejected operations. Enable `REGISTER_NODE`, `UNREGISTER_NODE`, `REGISTER_NODE_ERROR` and `UNREGISTER_NODE_ERROR` in the realm event configuration to retain those records.
+Applications use form-encoded POST requests to `/realms/{realm}/clients-managements/register-node` and `/realms/{realm}/clients-managements/unregister-node`. The [application example](../SESSIONS.md#register-an-application-instance) uses `client_cluster_host` with a confidential client. The [shared workflow](../test/node-management-contract.mjs) exercises HTTP Basic and form authentication, IPv4, IPv6, repeated removal and successful and rejected operations. Enable `REGISTER_NODE`, `UNREGISTER_NODE`, `REGISTER_NODE_ERROR` and `UNREGISTER_NODE_ERROR` in the realm event configuration to retain those records.
 
 The `secure-client-node-hostname` profile executor reads `hostname-allowed-patterns`. It uses RE2-compatible regular expressions up to 300 characters, matches the full lowercase host and strips IPv6 brackets for matching. Each selected executor must have a valid matching pattern. The server validates every supplied node for new clients and dynamic registration. Administrative client edits check newly added names, preserving existing entries across policy changes. Each batch commits together. Node removal remains available after a policy change.
 
@@ -1472,13 +1472,13 @@ The comparison checks the default ID token hint, explicit client ID with confirm
 
 Migration `046-upstream-logout` adds a nullable `broker_logout` column. An approved provider endpoint and an active realm AES key enable encrypted storage on new online sign-ins. The encrypted data binds the provider, issuer, client, endpoint and subject. The ID token is optional. Offline grants retain the session and subject digests for incoming notifications. The [local tests](../test/upstream-logout.test.mjs) cover restart, key retirement, configuration changes, concurrent returns, expiration, browser changes and front-channel frames.
 
-The [provider settings](../README.md#sign-out-at-the-upstream-provider) apply to OpenID Connect and SAML browser logout with a matching identity cookie. Server-side delivery uses a five-second timeout and follows zero redirects. Administrator and refresh-token logout can also [notify the provider](#server-initiated-provider-logout).
+The [provider settings](../PROVIDERS.md#sign-out-at-the-upstream-provider) apply to OpenID Connect and SAML browser logout with a matching identity cookie. Server-side delivery uses a five-second timeout and follows zero redirects. Administrator and refresh-token logout can also [notify the provider](#server-initiated-provider-logout).
 
 ### Server-initiated provider logout
 
 Run `npm run test:provider-backchannel` for the [two-realm comparison](../scripts/provider-backchannel.mjs) with Java Keycloak 26.8.4 or TypeScript on SQLite, PostgreSQL and MySQL. Add `-- --external` to use independent servers. With the reference environment configured, TypeScript processes the logout request and Java hosts the upstream session.
 
-The [provider settings](../README.md#forward-server-side-logout-to-a-provider) require an approved logout endpoint, `backchannelSupported` and a retained ID token hint. The server checks the provider settings and key again after the session removals commit. The provider receives a GET with `state`, `id_token_hint` and optionally `client_id`. Application callbacks remain signed form POSTs. Delivery uses up to four concurrent requests with a five-second provider timeout and a ten-second batch deadline. The server treats HTTP 200 through 399 as successful delivery and stops at the first response.
+The [provider settings](../PROVIDERS.md#forward-server-side-logout-to-a-provider) require an approved logout endpoint, `backchannelSupported` and a retained ID token hint. The server checks the provider settings and key again after the session removals commit. The provider receives a GET with `state`, `id_token_hint` and optionally `client_id`. Application callbacks remain signed form POSTs. Delivery uses up to four concurrent requests with a five-second provider timeout and a ten-second batch deadline. The server treats HTTP 200 through 399 as successful delivery and stops at the first response.
 
 | Operation | Provider behavior |
 | --- | --- |
@@ -1488,7 +1488,7 @@ The [provider settings](../README.md#forward-server-side-logout-to-a-provider) r
 | Revoke a token, end one application’s access, or sign out the whole realm | Keep upstream sessions active. |
 | Receive a signed provider logout | Notify the affected applications and terminate the notification chain locally. |
 
-**Device activity.** The [session list and device groups](../README.md#let-users-sign-out-their-own-devices) use separate online and offline records. The account session list shows online sign-ins. Device activity includes both, groups them by operating system and version, and reports the latest activity for each group. Applications in one browser share one online entry. The displayed expiry is the realm’s maximum session deadline, with the offline idle interval used when the offline maximum is disabled. Idle and per-application limits still govern actual access.
+**Device activity.** The [session list and device groups](../SESSIONS.md#let-users-sign-out-their-own-devices) use separate online and offline records. The account session list shows online sign-ins. Device activity includes both, groups them by operating system and version, and reports the latest activity for each group. Applications in one browser share one online entry. The displayed expiry is the realm’s maximum session deadline, with the offline idle interval used when the offline maximum is disabled. Idle and per-application limits still govern actual access.
 
 Migration `066-device-activity` adds a nullable session field and fills missing display names on built-in clients. Existing sign-ins retain their IDs with generic device labels. New sign-ins store parsed browser, operating system, device family and mobile status. The parser uses the same `uap-core` data as Keycloak 26.8.4 and accepts headers up to 512 characters. A bounded in-memory cache uses header digests. The original header stays out of session storage. Refresh and browser single sign-on retain the initial labels.
 
@@ -1594,7 +1594,7 @@ The [local tests](../test/password-policy.test.mjs) check day boundaries, combin
 
 ### Dedicated WebAuthn Passwordless Authenticator
 
-The [configuration guide](../README.md#choose-when-a-sign-in-flow-asks-for-a-passkey) covers the dedicated execution `webauthn-authenticator-passwordless`. It uses credentials of type `webauthn-passwordless` and the passwordless policy. The ordinary security key execution `webauthn-authenticator` uses credentials of type `webauthn` and its own policy. The dedicated screen takes precedence over inline passkey controls in flows with a dedicated execution.
+The [configuration guide](../SIGN-IN.md#choose-when-a-sign-in-flow-asks-for-a-passkey) covers the dedicated execution `webauthn-authenticator-passwordless`. It uses credentials of type `webauthn-passwordless` and the passwordless policy. The ordinary security key execution `webauthn-authenticator` uses credentials of type `webauthn` and its own policy. The dedicated screen takes precedence over inline passkey controls in flows with a dedicated execution.
 
 A discoverable credential supplies a user handle. After username selection, the challenge includes the account’s credentials for the current relying party. This lets the server verify a non-discoverable credential using the selected account. Any returned handle must identify that same account. A later OTP challenge uses the verified credential as its proof. Password and passkey alternatives follow the available credential order, and the server checks the selection again on submission.
 
@@ -1606,7 +1606,7 @@ Run `npm run test:passkeys` and `npm run test:broker-post -- --passkey`. For the
 
 The [same browser check](../scripts/reset-credentials.mjs) passed on Java Keycloak 26.8.4 and TypeScript with SQLite, PostgreSQL and MySQL. It compares the six default executions and their configuration metadata. A loopback SMTP inbox receives a real reset link for a password-only account. After OTP enrollment, the check repeats recovery with each device policy and reads the saved credentials through the admin API. It checks the resulting user ID after PKCE code exchange and the completion screen when a new sign-in is required.
 
-The [recovery binding](../README.md#choose-how-users-recover-their-authenticators) supports required user selection, email delivery and password reset in that order, with an optional OTP execution or OTP subflow. The validator checks that sequence before activating a copy. Required action priorities determine form order.
+The [recovery binding](../SIGN-IN.md#choose-how-users-recover-their-authenticators) supports required user selection, email delivery and password reset in that order, with an optional OTP execution or OTP subflow. The validator checks that sequence before activating a copy. Required action priorities determine form order.
 
 Java removes the chosen devices before it displays the setup screen. TypeScript commits removal and enrollment together after verifying the replacement code. [Local tests](../test/reset-credentials.test.mjs) cover interrupted enrollment, retries, simultaneous submissions, account privacy, policy changes, realm transfer and upgrading the earlier recovery policy.
 
@@ -1614,7 +1614,7 @@ Run `npm run test:reset-credentials` locally. Set `KEYCLOAK_HOME` to a disposabl
 
 ### Separate username and password forms
 
-[Configure two pages](../README.md#ask-for-the-username-before-the-password) with one `auth-username-form` followed by one `auth-password-form` in the same browser subflow. The realm binding, application override and realm transfer preserve the order. A required top-level X.509 execution can also identify the account for a standalone required **Password Form**.
+[Configure two pages](../SIGN-IN.md#ask-for-the-username-before-the-password) with one `auth-username-form` followed by one `auth-password-form` in the same browser subflow. The realm binding, application override and realm transfer preserve the order. A required top-level X.509 execution can also identify the account for a standalone required **Password Form**.
 
 Account selection stores the account ID, username and directory link in a single-use browser ticket. The password step checks the selected account again and applies the realm’s credential policy. A changed username, directory link or form binding requires fresh sign-in. The server establishes a session after successful authentication and any additional required checks. Each form can contribute its own authentication method reference.
 
@@ -1624,7 +1624,7 @@ Run `npm run test:username-first` for the [Chromium comparison](../scripts/usern
 
 ### Client authentication flow overrides
 
-The [application example](../README.md#choose-a-sign-in-flow-for-one-application) assigns a top-level flow by ID. Both client creation and update accept `authenticationFlowBindingOverrides` with `browser` and `direct_grant` entries. An omitted entry keeps its current value. A blank string or null clears one entry. Each unassigned binding follows the current realm setting.
+The [application example](../SIGN-IN.md#choose-a-sign-in-flow-for-one-application) assigns a top-level flow by ID. Both client creation and update accept `authenticationFlowBindingOverrides` with `browser` and `direct_grant` entries. An omitted entry keeps its current value. A blank string or null clears one entry. Each unassigned binding follows the current realm setting.
 
 The [shared client workflow](../test/client-flow-contract.mjs) checks these operations against Java Keycloak 26.8.4. It compares authentication method references in access and ID tokens across password sign-in, direct grants and refresh, then checks a second application, flow renaming and resets. The [Chromium workflow](../scripts/broker-review.mjs) with `--client-flow` routes only the selected application to the provider.
 
@@ -1636,7 +1636,7 @@ Full realm import maps source flow IDs to the destination’s built-in and custo
 
 ### Conditional sign-in rules
 
-The [configuration example](../README.md#require-an-authenticator-for-a-sensitive-scope) shows how to request OTP for a particular client scope. Conditions inside **Forms** apply during password sign-in. A successful SSO cookie skips that alternative. A required access check at the browser flow root also applies on SSO.
+The [configuration example](../SIGN-IN.md#require-an-authenticator-for-a-sensitive-scope) shows how to request OTP for a particular client scope. Conditions inside **Forms** apply during password sign-in. A successful SSO cookie skips that alternative. A required access check at the browser flow root also applies on SSO.
 
 The [shared comparison](../test/conditional-flow-contract.mjs) combines an inherited realm role, an attribute on a parent group and an optional or default scope. **Deny access** returns HTTP 401 and renders the configured message on both the login page and the password grant endpoint. The [Chrome check](../scripts/otp.mjs) exercises the same account with and without a scope that triggers OTP. The server evaluates client scope conditions using the requested scopes and assigned defaults before selecting claims for the token.
 
@@ -1648,7 +1648,7 @@ The [local checks](../test/conditional-flow.test.mjs) cover dotted client and ro
 
 ### Conditional OTP Form
 
-The [setup guide](../README.md#choose-when-users-need-an-authenticator-code) shows how to add `auth-conditional-otp-form` to a browser flow. The execution also works in an identity provider’s post-login flow. For users with an enrolled authenticator, the first matching rule determines the outcome.
+The [setup guide](../SIGN-IN.md#choose-when-users-need-an-authenticator-code) shows how to add `auth-conditional-otp-form` to a browser flow. The execution also works in an identity provider’s post-login flow. For users with an enrolled authenticator, the first matching rule determines the outcome.
 
 | Order | Configuration keys | Decision |
 | --- | --- | --- |
@@ -1667,7 +1667,7 @@ Run `npm run test:conditional-otp` for the [browser comparison](../scripts/condi
 
 ### Authentication assurance and step-up
 
-The [setup guide](../README.md#ask-for-a-stronger-sign-in) builds a browser flow with separate password and OTP timers. OpenID Connect discovery advertises numeric levels from the realm browser flow and names from the realm’s `acr.loa.map`. A client can supply its own map, set `default.acr.values` with `##` between choices and set `minimum.acr.value` to constrain requests.
+The [setup guide](../SIGN-IN.md#ask-for-a-stronger-sign-in) builds a browser flow with separate password and OTP timers. OpenID Connect discovery advertises numeric levels from the realm browser flow and names from the realm’s `acr.loa.map`. A client can supply its own map, set `default.acr.values` with `##` between choices and set `minimum.acr.value` to constrain requests.
 
 The [shared workflow](../test/assurance-contract.mjs) checks optional `acr_values`, essential `claims.id_token.acr`, client overrides, access and ID tokens, introspection and refresh against Java Keycloak 26.8.4. Essential choices take precedence. The lowest eligible alternative sets the requested level. A successful response can report a higher requested alternative when the user has completed it. An essential level the flow cannot reach produces HTTP 400. A silent request that needs fresh authentication returns `login_required`. A required enrollment can return `interaction_required`.
 
@@ -1679,7 +1679,7 @@ The [Chrome workflow](../scripts/assurance.mjs) covers first-time enrollment, re
 
 ### Recent authentication
 
-The [configuration guide](../README.md#set-the-sign-in-age-for-account-changes) shows how to set the sign-in age for application-initiated actions. The default age is 300 seconds. At the boundary a sign-in exactly 300 seconds old still qualifies. Zero always requests a new sign-in. With `prompt=none`, an action that needs a form returns `interaction_required`. A request that needs a new sign-in returns `login_required`.
+The [configuration guide](../SIGN-IN.md#set-the-sign-in-age-for-account-changes) shows how to set the sign-in age for application-initiated actions. The default age is 300 seconds. At the boundary a sign-in exactly 300 seconds old still qualifies. Zero always requests a new sign-in. With `prompt=none`, an action that needs a form returns `interaction_required`. A request that needs a new sign-in returns `login_required`.
 
 The `039-session-authentication` migration adds the original authentication time to new sessions. Existing sessions retain ordinary SSO. The first action or explicit age check on a legacy session asks for a fresh sign-in, since the earlier stored timestamp records grant creation. The server checks the browser cookie, session, current policy and request age again when a form is submitted. Restart the action if the window closes while editing. Online grants retain the original session lifetime across SSO.
 
@@ -1689,7 +1689,7 @@ Run `npm run test:action-age` for the [shared Chromium workflow](../scripts/acti
 
 ### Authenticator apps
 
-The [setup guide](../README.md#configure-authenticator-apps) covers time-based and counter-based authenticators. Run `npm run test:otp` for the [Chromium comparison](../scripts/otp.mjs). It uses an eight-digit SHA-256 HOTP device starting at counter 7 and an eight-digit SHA-512 TOTP device with a 60-second period. The same workflow checks the recovery code prompt after OTP enrollment, account registration metadata and explicit TOTP reuse.
+The [setup guide](../SIGN-IN.md#configure-authenticator-apps) covers time-based and counter-based authenticators. Run `npm run test:otp` for the [Chromium comparison](../scripts/otp.mjs). It uses an eight-digit SHA-256 HOTP device starting at counter 7 and an eight-digit SHA-512 TOTP device with a 60-second period. The same workflow checks the recovery code prompt after OTP enrollment, account registration metadata and explicit TOTP reuse.
 
 **Upgrade behavior**. The `038-otp-policy` migration keeps existing provisioning keys and derives public credential metadata from each stored authenticator. New and upgraded realms default to `otpPolicyCodeReusable: false`. Select `true` for the earlier time-based reuse behavior. Users choose whether to sign out other sessions during enrollment. The account API now advertises `CONFIGURE_TOTP` through `createAction` in place of `updateAction`.
 
@@ -1699,7 +1699,7 @@ The realm accepts 6, 7 or 8 digits, SHA-1, SHA-256 or SHA-512, periods of 1–30
 
 ### Recovery codes
 
-The [setup guide](../README.md#give-users-a-backup-sign-in-method) covers enrollment, replacement and configuration. The `037-recovery-codes` migration adds the remaining count, registers the required action and adds the disabled execution to the built-in browser flow. Existing custom flows keep their prior steps and bindings.
+The [setup guide](../SIGN-IN.md#give-users-a-backup-sign-in-method) covers enrollment, replacement and configuration. The `037-recovery-codes` migration adds the remaining count, registers the required action and adds the disabled execution to the built-in browser flow. Existing custom flows keep their prior steps and bindings.
 
 Each user can have one active set of 12 codes. The sign-in page requests a numbered code and accepts it with or without hyphens. The next position advances in the same transaction that consumes the code. New sets use Java Keycloak’s SHA-512 representation. Existing sets retain their original ID-bound hash format until replacement. The pending setup ticket holds a fingerprint of the list. The admin API exposes the algorithm and counts. The account endpoint also reports usage and low-code warnings.
 
@@ -1707,19 +1707,19 @@ Run `npm run test:recovery -- --exhaust` for the [Chromium comparison](../script
 
 ### Verification method selection
 
-The [method picker](../README.md#let-users-choose-a-verification-method) supports OTP, WebAuthn and recovery codes in local browser flows and provider post-login flows. The [Chromium comparison](../scripts/broker-post.mjs) uses the same user journey with Java 26.8.4 and TypeScript. It checks both directions of switching, the default method after credential reordering and selection of a second authenticator app. Each eligible method appears once in stored credential order. The OTP page shows individual device labels and submits `selectedCredentialId`. A form submission that omits this field uses the first OTP credential. This change applies to interactive login.
+The [method picker](../SIGN-IN.md#let-users-choose-a-verification-method) supports OTP, WebAuthn and recovery codes in local browser flows and provider post-login flows. The [Chromium comparison](../scripts/broker-post.mjs) uses the same user journey with Java 26.8.4 and TypeScript. It checks both directions of switching, the default method after credential reordering and selection of a second authenticator app. Each eligible method appears once in stored credential order. The OTP page shows individual device labels and submits `selectedCredentialId`. A form submission that omits this field uses the first OTP credential. This change applies to interactive login.
 
 **Try another way** uses the `tryAnotherWay` form field. Method selection submits the execution ID through `authenticationExecution`. Each choice receives a fresh form and WebAuthn challenge when applicable. The server rechecks the available choices and the existing sign-in proof. The [selection tests](../test/factor-selection.test.mjs) cover the OTP retry count, required steps inside a selected broker subflow, changed choices and device ordering.
 
 ### LDAP user federation
 
-[Connect a directory](../README.md#connect-a-read-only-ldap-directory) using the LDAP user storage component with `importEnabled=true` and `syncRegistrations=false`. The default edit mode is `READ_ONLY`. The server connects only to endpoints approved at startup. Choose LDAPS or enable `startTls` on an `ldap://` endpoint. Plain LDAP is limited to loopback testing. Search can use a service account or anonymous access. Component reads and realm exports mask the service account password. A restored provider with a masked credential stays disabled until an administrator supplies the credential and enables it.
+[Connect a directory](../DIRECTORY.md#connect-a-read-only-ldap-directory) using the LDAP user storage component with `importEnabled=true` and `syncRegistrations=false`. The default edit mode is `READ_ONLY`. The server connects only to endpoints approved at startup. Choose LDAPS or enable `startTls` on an `ldap://` endpoint. Plain LDAP is limited to loopback testing. Search can use a service account or anonymous access. Component reads and realm exports mask the service account password. A restored provider with a masked credential stays disabled until an administrator supplies the credential and enables it.
 
 The [shared directory workflow](../test/ldap-contract.mjs) ran on Java Keycloak 26.8.4 and this server with `inetOrgPerson`, `uid` and `entryUUID`. It checks the admin client, connection and authentication tests, directory controls, extensions and features from the root DSE, a page size of one, username and email sign-in, authorization code flow with PKCE, UserInfo, read-only profile and password behavior, export masking and account lifecycle. A successful first password sign-in can import a user on demand.
 
-In [`UNSYNCED` mode](../README.md#keep-ldap-changes-local-with-unsynced), both servers keep profile and password changes local. The shared workflow checks mapper defaults, admin edits, account profile permissions, signed token claims, full sync and rediscovery by the original directory email. It also verifies password reset, browser password changes, switching modes, removing the local password and signing in after unlinking. The [integration tests](../test/ldap-integration.mjs) cover password history, persistence across restart, live field settings, provider disablement and directory outages. The linked account requires a valid LDAP identity even when the local password takes precedence.
+In [`UNSYNCED` mode](../DIRECTORY.md#keep-ldap-changes-local-with-unsynced), both servers keep profile and password changes local. The shared workflow checks mapper defaults, admin edits, account profile permissions, signed token claims, full sync and rediscovery by the original directory email. It also verifies password reset, browser password changes, switching modes, removing the local password and signing in after unlinking. The [integration tests](../test/ldap-integration.mjs) cover password history, persistence across restart, live field settings, provider disablement and directory outages. The linked account requires a valid LDAP identity even when the local password takes precedence.
 
-[Admin user searches](../README.md#find-directory-users-before-synchronization) can also import users. The shared workflow compares local-first pagination with a one-entry LDAP batch, skipped matches, repeated reads, multiword prefix searches, wildcards, quoted terms, name and email filters, mapped text attributes and direct ID, username and email lookups. The count endpoint normally reports locally stored matches. Explicit username and email lookups can populate local storage during a count. An ordinary list request includes local matches and imports directory results up to the end of the requested page. The order of new matches follows each provider’s response. Later requests use the local username ordering for imported users.
+[Admin user searches](../DIRECTORY.md#find-directory-users-before-synchronization) can also import users. The shared workflow compares local-first pagination with a one-entry LDAP batch, skipped matches, repeated reads, multiword prefix searches, wildcards, quoted terms, name and email filters, mapped text attributes and direct ID, username and email lookups. The count endpoint normally reports locally stored matches. Explicit username and email lookups can populate local storage during a count. An ordinary list request includes local matches and imports directory results up to the end of the requested page. The order of new matches follows each provider’s response. Later requests use the local username ordering for imported users.
 
 The [local search tests](../test/admin-user-search.test.mjs) cover date boundaries, service accounts, custom profile fields and linked identity filters. Live directory checks cover disabled providers, provider priority, overlapping directories, user filters, local username and email conflicts, and stable IDs across renames. Directory searches use the configured LDAP base, scope, object classes and custom user filter. Each new entry has its own savepoint so an ownership conflict leaves other matches available. An unavailable directory can yield a partial list from local storage and the remaining providers.
 
@@ -1729,29 +1729,29 @@ Both Java and TypeScript refresh group and role definitions before full and chan
 
 TypeScript applies the definition changes in one transaction over a single LDAP connection. The [failure and recovery test](../test/ldap-integration.mjs) removes a mapper’s destination group, checks that earlier role creation and group cleanup roll back on manual and scheduled runs, then repairs the configuration and verifies a successful retry. A change to the directory source resets the incremental cutoff.
 
-[Live attribute mappers](../README.md#choose-which-ldap-attributes-to-read-live) use `always.read.value.from.ldap` per field. The server requests those fields with the stable ID check and reuses the result within a request. The Java and TypeScript workflow compares admin reads, account profile updates, UserInfo, token previews and signed access and ID tokens. It checks repeated sign-in, refresh, multivalued attributes, removal of a directory value, switching back to stored values, a full sync and a move with the same directory ID. The SQLite restart check inspects the saved user directly. The new distinguished name persists alongside the last synchronized profile. A local edit to an unrelated field preserves that profile.
+[Live attribute mappers](../DIRECTORY.md#choose-which-ldap-attributes-to-read-live) use `always.read.value.from.ldap` per field. The server requests those fields with the stable ID check and reuses the result within a request. The Java and TypeScript workflow compares admin reads, account profile updates, UserInfo, token previews and signed access and ID tokens. It checks repeated sign-in, refresh, multivalued attributes, removal of a directory value, switching back to stored values, a full sync and a move with the same directory ID. The SQLite restart check inspects the saved user directly. The new distinguished name persists alongside the last synchronized profile. A local edit to an unrelated field preserves that profile.
 
-[Binary attribute and GUID checks](../README.md#map-binary-ldap-attributes-and-directory-guids) use the same UnboundID fixture on Java 26.8.4 and TypeScript. The fixture defines octet-string equality for `objectGUID` and `guid`. Both servers read the same 16 bytes as `33221100-5544-7766-8899-aabbccddeeff` for Active Directory and `00112233-4455-6677-8899-aabbccddeeff` for eDirectory. The workflow checks Base64 fallback, multiple photo values, removal, signed access and ID tokens, refresh, UserInfo, changed-user sync, disablement and re-enablement.
+[Binary attribute and GUID checks](../DIRECTORY.md#map-binary-ldap-attributes-and-directory-guids) use the same UnboundID fixture on Java 26.8.4 and TypeScript. The fixture defines octet-string equality for `objectGUID` and `guid`. Both servers read the same 16 bytes as `33221100-5544-7766-8899-aabbccddeeff` for Active Directory and `00112233-4455-6677-8899-aabbccddeeff` for eDirectory. The workflow checks Base64 fallback, multiple photo values, removal, signed access and ID tokens, refresh, UserInfo, changed-user sync, disablement and re-enablement.
 
 The TypeScript checks also cover lookup by `LDAP_ID`, bidirectional group membership, renames, malformed identifiers, local profile edits, restart persistence and the `UNSYNCED` account status setting. A paged check uses mixed-case attribute names, GUIDs beginning with a UTF-8 byte order mark and a 256 KiB photo. The [fixture](../test/fixtures/DirectoryFixture.java) models these fields on a local LDAP server. Native Active Directory and eDirectory deployments remain separate validation targets.
 
-[Full names](../README.md#import-a-full-name-from-one-ldap-field) use `full-name-ldap-mapper`. The shared workflow verifies the `cn` naming defaults, changing the source to `displayName`, exact first and last name queries, multiword and single-word names and preservation of imported values when the source disappears. On both servers, substring filters on a composite name return HTTP 400.
+[Full names](../DIRECTORY.md#import-a-full-name-from-one-ldap-field) use `full-name-ldap-mapper`. The shared workflow verifies the `cn` naming defaults, changing the source to `displayName`, exact first and last name queries, multiword and single-word names and preservation of imported values when the source disappears. On both servers, substring filters on a composite name return HTTP 400.
 
-[Fixed attributes](../README.md#assign-a-fixed-value-to-directory-users) use `hardcoded-attribute-mapper`. The same workflow changes a department between imports and compares the saved profile with UserInfo, signed tokens from password and browser sign-in, and refreshed tokens. It also checks `enabled` and `emailVerified`, refresh denial and removal of the mapper. TypeScript checks cover masked realm transfer and the effect of directory availability and user filters on an explicit enablement rule. Fixed account flags accept `true` and `false`. Username and email stay under the directory identity mappers.
+[Fixed attributes](../DIRECTORY.md#assign-a-fixed-value-to-directory-users) use `hardcoded-attribute-mapper`. The same workflow changes a department between imports and compares the saved profile with UserInfo, signed tokens from password and browser sign-in, and refreshed tokens. It also checks `enabled` and `emailVerified`, refresh denial and removal of the mapper. TypeScript checks cover masked realm transfer and the effect of directory availability and user filters on an explicit enablement rule. Fixed account flags accept `true` and `false`. Username and email stay under the directory identity mappers.
 
-[Missing user validation](../README.md#choose-how-to-handle-missing-directory-users) uses the stable ID, provider, realm, object classes, user search filter and configured scope. With the default `removeInvalidUsersEnabled=true`, a confirmed miss removes the import and its sessions. With `false`, the account appears disabled until the original directory ID returns. A disabled provider also projects a disabled account. Ordinary user counts stay local. User lists validate the selected page. A failed directory bind, referral, ambiguous identifier or lookup error preserves the import.
+[Missing user validation](../DIRECTORY.md#choose-how-to-handle-missing-directory-users) uses the stable ID, provider, realm, object classes, user search filter and configured scope. With the default `removeInvalidUsersEnabled=true`, a confirmed miss removes the import and its sessions. With `false`, the account appears disabled until the original directory ID returns. A disabled provider also projects a disabled account. Ordinary user counts stay local. User lists validate the selected page. A failed directory bind, referral, ambiguous identifier or lookup error preserves the import.
 
 The shared Java 26.8.4 workflow moves a user outside the configured subtree, checks admin reads and password and refresh grants, then restores the original entry. It compares removal, temporary disablement and restoration. The TypeScript server rechecks missing IDs under the provider lock before cleanup. A replacement entry with the same name gets a fresh local identity and separate local grants. During a directory outage, Java and TypeScript return HTTP 400 with `invalid_grant` and `User disabled` at refresh. Both preserve the local record.
 
-The [group mapper](../README.md#map-ldap-groups-and-inherited-roles) supports `READ_ONLY` and `IMPORT` on a read-only provider. The shared workflow compares paged group sync counts, nested paths, text attributes, local grants and reverse member lists. It moves a directory membership between two users and checks the parent role in signed access tokens after refresh and fresh sign-in. One-time imports remain local across repeated user syncs. The workflow also exercises a separate group subtree with cleanup enabled. Reverse sync returns zero changes for these read-only modes.
+The [group mapper](../DIRECTORY.md#map-ldap-groups-and-inherited-roles) supports `READ_ONLY` and `IMPORT` on a read-only provider. The shared workflow compares paged group sync counts, nested paths, text attributes, local grants and reverse member lists. It moves a directory membership between two users and checks the parent role in signed access tokens after refresh and fresh sign-in. One-time imports remain local across repeated user syncs. The workflow also exercises a separate group subtree with cleanup enabled. Reverse sync returns zero changes for these read-only modes.
 
 The default retrieval strategy matches the group’s `member` attribute against the user DN. For flat UID membership, set `membership.attribute.type` to `UID`, select the group attribute with `membership.ldap.attribute` and the user identifier with `membership.user.ldap.attribute`. For user-side memberships, choose `GET_GROUPS_FROM_USER_MEMBEROF_ATTRIBUTE` and set `memberof.ldap.attribute`. Use `groups.ldap.filter` to restrict group selection. Preserving the group hierarchy requires DN membership and a single parent per subgroup. The mapper validates the tree before saving it. Live role checks use the linked user’s stable LDAP ID and follow the user’s group ancestors within one request.
 
-The [role mapper](../README.md#map-ldap-entries-to-realm-and-client-roles) targets the realm or a client by its public client ID. The shared Java workflow checks filtered imports, repeat sync counts, direct and effective grants, role member lists, local role edits, missing clients and preservation of composite roles. It verifies signatures and issuer on tokens after sign-in and refresh, including a client with restricted role scope. Moving the LDAP membership removes the live grant from the next token and preserves independent local and one-time grants. Already issued tokens retain their original claims. A missing target client yields zero sync changes. When the test directory stops, live role evaluation returns HTTP 503 and refresh returns HTTP 400 with `invalid_grant`. Local account lookups remain available.
+The [role mapper](../DIRECTORY.md#map-ldap-entries-to-realm-and-client-roles) targets the realm or a client by its public client ID. The shared Java workflow checks filtered imports, repeat sync counts, direct and effective grants, role member lists, local role edits, missing clients and preservation of composite roles. It verifies signatures and issuer on tokens after sign-in and refresh, including a client with restricted role scope. Moving the LDAP membership removes the live grant from the next token and preserves independent local and one-time grants. Already issued tokens retain their original claims. A missing target client yields zero sync changes. When the test directory stops, live role evaluation returns HTTP 503 and refresh returns HTTP 400 with `invalid_grant`. Local account lookups remain available.
 
 Use `LOAD_ROLES_BY_MEMBER_ATTRIBUTE` for DN or UID membership, or `GET_ROLES_FROM_USER_MEMBEROF_ATTRIBUTE` with `memberof.ldap.attribute` for links stored on the user. Direct grant lists and effective role checks share one membership lookup per user per request. Role and group member lists can discover and import matching users before the first synchronization. Local grants appear first. Directory results follow provider priority and directory response order. For a fixed role or group, the shared checks verify configuration against existing targets, membership on linked users, inherited permissions, protection against local removal and cleanup when the mapper is deleted.
 
-[Recursive Active Directory membership](../README.md#resolve-nested-active-directory-memberships) uses the server-side matching rule `1.2.840.113556.1.4.1941` for group and role retrieval in both directions. The [test directory](../test/fixtures/DirectoryFixture.java) implements this rule over live DN links and delegates the search base, filters and paging to UnboundID. The same tests on Java Keycloak 26.8.4 and TypeScript exercise nested links across organizational units, local-first pagination, discovery before sync, role filters, signed access tokens and revocation on refresh. Native Active Directory testing remains a separate deployment check.
+[Recursive Active Directory membership](../DIRECTORY.md#resolve-nested-active-directory-memberships) uses the server-side matching rule `1.2.840.113556.1.4.1941` for group and role retrieval in both directions. The [test directory](../test/fixtures/DirectoryFixture.java) implements this rule over live DN links and delegates the search base, filters and paging to UnboundID. The same tests on Java Keycloak 26.8.4 and TypeScript exercise nested links across organizational units, local-first pagination, discovery before sync, role filters, signed access tokens and revocation on refresh. Native Active Directory testing remains a separate deployment check.
 
 TypeScript tests cover tree and flat group layouts, binary user identifiers, repeated paths, cycles, local ownership conflicts, one-time imports and a directory that rejects the requested matching rule. Reverse member lookups use the configured user base, object classes and user filter. A direct DN lookup compares the complete DN so two branches can safely share a relative name.
 
@@ -1779,27 +1779,27 @@ For SAML, the broker sends an authentication request by POST or Redirect. The up
 
 The [SAML broker tests](../test/saml-broker.test.mjs) cover first sign-in, account matching, repeated sign-in, certificate rollover, provider changes and required signatures. The default principal is the NameID. A stable attribute can identify the user through `principalType=ATTRIBUTE` or `FRIENDLY_ATTRIBUTE` and `principalAttribute`. Linked providers keep their entity IDs, NameID policy and principal selection stable. The current profile supports service-provider-initiated sign-in with a single signed or response-authenticated assertion, optional [assertion encryption](#assertion-encryption) and simple attribute values. Further work includes unsolicited responses and upstream single logout.
 
-The [username templates](../README.md#choose-usernames-for-linked-accounts) run before account lookup. OpenID Connect resolves nested claims and treats a backslash before a dot as a literal dot in a claim name. SAML keeps the original NameID available when a separate attribute supplies the principal. The [OpenID Connect workflow](../scripts/broker.mjs) checks the same names and identifiers with Java and TypeScript destinations. The [SAML workflow](../scripts/saml-broker.mjs) checks all three targets against Java and TypeScript issuers.
+The [username templates](../PROVIDERS.md#choose-usernames-for-linked-accounts) run before account lookup. OpenID Connect resolves nested claims and treats a backslash before a dot as a literal dot in a claim name. SAML keeps the original NameID available when a separate attribute supplies the principal. The [OpenID Connect workflow](../scripts/broker.mjs) checks the same names and identifiers with Java and TypeScript destinations. The [SAML workflow](../scripts/saml-broker.mjs) checks all three targets against Java and TypeScript issuers.
 
 Each provider accepts one username template per target. Missing template inputs stop sign-in. The browser checks the mapper configuration again at the callback and at local confirmation. A change requires a fresh sign-in. Once accounts are linked, changing their ID template requires a new provider. A unique fingerprint of the original upstream subject also binds each mapped ID to its source. The `034-broker-subjects` migration initializes that fingerprint from existing subject keys. An administrator-created link receives its fingerprint on the first successful upstream sign-in. The [upgrade test](../test/broker-mappers.test.mjs) checks the existing link after restart.
 
 The attribute mappers process OpenID Connect claims, SAML attributes by name or friendly name, and hardcoded attribute values. The browser workflow checks the surname-to-first-name mapping. The provider can retain a verified ID token for [upstream logout](#upstream-openid-connect-browser-logout). Additional mapper families and general upstream token retrieval remain separate work.
 
-[Role and group mappers](../README.md#assign-roles-and-groups-at-sign-in) support hardcoded assignments, individual claim or attribute rules for roles, and advanced conditions for roles and groups. Advanced rules require a nonempty list of key and value pairs. Each pair must match, including repeated keys. Regular expressions use RE2 syntax and match the full value. SAML rules accept attribute names and friendly names. Local targets include realm roles, client roles and nested realm groups. The broker checks administrative roles, composites and group ancestry at the time of assignment. Organization membership uses its own enrollment flow.
+[Role and group mappers](../PROVIDERS.md#assign-roles-and-groups-at-sign-in) support hardcoded assignments, individual claim or attribute rules for roles, and advanced conditions for roles and groups. Advanced rules require a nonempty list of key and value pairs. Each pair must match, including repeated keys. Regular expressions use RE2 syntax and match the full value. SAML rules accept attribute names and friendly names. Local targets include realm roles, client roles and nested realm groups. The broker checks administrative roles, composites and group ancestry at the time of assignment. Organization membership uses its own enrollment flow.
 
 For Keycloak OpenID Connect, conditional access rules check the signed access token first, followed by ID token and UserInfo claims. The broker verifies the access token signature with the configured ID token algorithm and issuer keys, checks the issuer, subject, expiry, authorized party and Bearer token type, and uses this token alone for External Role to Role. Generic OpenID Connect rules use ID token and UserInfo claims. Profile review and account linking carry the resulting decisions until confirmation.
 
 The [shared browser checks](../test/broker-access-contract.mjs) exercise `IMPORT`, `FORCE`, and overlapping conditions. A matching active rule keeps the direct grant regardless of mapper order. Java 26.8.4 can remove a hardcoded grant when a conditional mapper for the same role runs later. TypeScript preserves that grant. The [mapper tests](../test/broker-access.test.mjs) also cover inherited sync settings, legacy claim updates and array conditions.
 
-[User session notes](../README.md#share-a-sign-in-value-with-an-application) support matching string claims and hardcoded values. The `036-session-notes` migration adds a nullable column to existing sessions. The server persists the selected notes with their session, carries them through profile review and consent, and makes them available during browser single sign-on and offline renewal. A new local login starts with its own notes. For a matching local email, account confirmation retains the provider alias and broker username. Application-initiated linking carries fixed and synchronized mapper values into the resulting session. The protocol mapper checks reserved internal note names at configuration and issuance.
+[User session notes](../PROVIDERS.md#share-a-sign-in-value-with-an-application) support matching string claims and hardcoded values. The `036-session-notes` migration adds a nullable column to existing sessions. The server persists the selected notes with their session, carries them through profile review and consent, and makes them available during browser single sign-on and offline renewal. A new local login starts with its own notes. For a matching local email, account confirmation retains the provider alias and broker username. Application-initiated linking carries fixed and synchronized mapper values into the resulting session. The protocol mapper checks reserved internal note names at configuration and issuance.
 
 OpenID Connect applications can select regular and lightweight access tokens, ID tokens, UserInfo, the token response and introspection individually. Nested paths and escaped dots work with string, boolean, integer, safe long and JSON values. UserInfo inherits the ID token setting and introspection inherits the access token setting when their switches are omitted. Introspection evaluates current protocol mappers for existing grants. The browser comparison removes a mapper and checks its effect on introspection of the original access and refresh tokens. SAML applications choose individual notes for assertion attributes. Run `npm run test:broker -- --notes` for the [browser comparison](../test/broker-notes-contract.mjs) and see the [persistence tests](../test/session-notes.test.mjs) for review and offline restart coverage.
 
-The [first sign-in review](../README.md#review-a-profile-on-first-sign-in) supports the built-in flow and copies with the same creation and verification steps. The Review Profile execution uses `update.profile.on.first.login` with `missing`, `on` and `off`. The server validates the mapped profile before user creation and retains editable values on a retry. A pending review is bound to the browser and the current provider, mappers, review mode and profile settings. A matching email requires authentication as the local user. The TypeScript flow uses local reauthentication for link confirmation. Email-only linking and additional execution trees remain further work.
+The [first sign-in review](../PROVIDERS.md#review-a-profile-on-first-sign-in) supports the built-in flow and copies with the same creation and verification steps. The Review Profile execution uses `update.profile.on.first.login` with `missing`, `on` and `off`. The server validates the mapped profile before user creation and retains editable values on a retry. A pending review is bound to the browser and the current provider, mappers, review mode and profile settings. A matching email requires authentication as the local user. The TypeScript flow uses local reauthentication for link confirmation. Email-only linking and additional execution trees remain further work.
 
 The `035-first-broker-login` migration adds the flow to existing realms. The [review tests](../test/broker-review.test.mjs) cover migration, copied flow transfer, repeated submissions, overlapping reviews and changes to the provider or flow while the form is open. The [SAML tests](../test/saml-broker.test.mjs) exercise a missing surname and verify the resulting link.
 
-[Provider post-login flows](../README.md#require-a-second-factor-after-external-sign-in) apply to new and returning OpenID Connect and SAML identities. External sign-in uses the provider’s selected flow. Leaving the setting empty skips local browser factors. Local password sign-in and confirmation of a matching local account retain the realm browser checks.
+[Provider post-login flows](../PROVIDERS.md#require-a-second-factor-after-external-sign-in) apply to new and returning OpenID Connect and SAML identities. External sign-in uses the provider’s selected flow. Leaving the setting empty skips local browser factors. Local password sign-in and confirmation of a matching local account retain the realm browser checks.
 
 Basic flows support required OTP, WebAuthn and recovery codes, credential-ordered alternatives, nested conditional checks, Allow access and Deny access. Conditions cover enrolled authenticators, previously used credential types, effective realm and client roles, scopes requested by the local application, the outcome of an earlier subflow, and user or inherited group attributes. Regular expressions use full-value RE2 matching. A skipped conditional branch needs a successful sibling for sign-in to complete. Further work includes additional authenticator types and custom Java extensions.
 
@@ -1811,7 +1811,7 @@ The [language guide](#language-selection-and-fallback) describes how realm messa
 
 ### Upstream client authentication and verification
 
-For `oidc` and `keycloak-oidc` connections, the [broker example](../README.md#authenticate-the-broker-with-a-signed-jwt) configures the client registered with the upstream issuer. The broker uses S256 PKCE with all six authentication methods.
+For `oidc` and `keycloak-oidc` connections, the [broker example](../PROVIDERS.md#authenticate-the-broker-with-a-signed-jwt) configures the client registered with the upstream issuer. The broker uses S256 PKCE with all six authentication methods.
 
 | `clientAuthMethod` | Token endpoint authentication |
 | --- | --- |
@@ -1824,7 +1824,7 @@ For `oidc` and `keycloak-oidc` connections, the [broker example](../README.md#au
 
 Each assertion has a unique ID, one audience, issue and expiry times and the client ID in both `iss` and `sub`. The default audience is the configured token endpoint. The broker sends the assertion, its type and the client ID in the form. The [local tests](../test/broker-auth.test.mjs) verify those fields, the optional RSA certificate thumbprint, key rotation during sign-in, an ECDSA assertion, the three HMAC algorithms and masked secret updates.
 
-The [key settings](../README.md#verify-the-upstream-provider-with-a-fixed-key) select a remote JWKS, a fixed SPKI public key or a fixed public JWKS. Setting `validateSignature=true` requires the selected URL or public key when saving the provider. For a fixed source, the broker verifies signatures locally and `reload-keys` returns `false`. The server checks ID token signatures on every sign-in. A signed UserInfo response must pass signature, subject, issuer and audience checks with the configured provider. The [shared logout comparison](../test/broker-logout-contract.mjs) verifies both fixed formats with Java Keycloak 26.8.4.
+The [key settings](../PROVIDERS.md#verify-the-upstream-provider-with-a-fixed-key) select a remote JWKS, a fixed SPKI public key or a fixed public JWKS. Setting `validateSignature=true` requires the selected URL or public key when saving the provider. For a fixed source, the broker verifies signatures locally and `reload-keys` returns `false`. The server checks ID token signatures on every sign-in. A signed UserInfo response must pass signature, subject, issuer and audience checks with the configured provider. The [shared logout comparison](../test/broker-logout-contract.mjs) verifies both fixed formats with Java Keycloak 26.8.4.
 
 The [Chrome workflow](../scripts/broker.mjs) accepts `--private-key-jwt` or `--client-secret-jwt`, `--fixed-key` or `--fixed-jwks`, and `--signed-userinfo`. With a Java reference, `--external` uses Java as the issuer and `--typescript-issuer` uses Java as the broker. The PostgreSQL and MySQL workflows also exercise both signed client methods with fixed keys.
 
@@ -1844,7 +1844,7 @@ Run `npm run test:broker-review -- --parameters --redirector --claims` against e
 
 ### Upstream claim and profile checks
 
-The [claim filter](../README.md#require-an-id-token-claim-at-sign-in) runs on additional claims in the signed ID token for both `oidc` and `keycloak-oidc`. Dots in the name are literal. The JWT fields `jti`, `exp`, `nbf`, `iat`, `iss`, `aud`, `sub`, `typ` and `azp` are outside this set. A mismatch returns the localized HTTP 502 broker error and records `IDENTITY_PROVIDER_LOGIN_ERROR` when event recording is enabled.
+The [claim filter](../PROVIDERS.md#require-an-id-token-claim-at-sign-in) runs on additional claims in the signed ID token for both `oidc` and `keycloak-oidc`. Dots in the name are literal. The JWT fields `jti`, `exp`, `nbf`, `iat`, `iss`, `aud`, `sub`, `typ` and `azp` are outside this set. A mismatch returns the localized HTTP 502 broker error and records `IDENTITY_PROVIDER_LOGIN_ERROR` when event recording is enabled.
 
 TypeScript checks an enabled filter when saving the provider. It accepts names of 1–512 UTF-16 code units and RE2 expressions up to 4,096 units. The matcher accepts strings, numbers and booleans, individually or as direct array members. Java can stringify composite values. TypeScript skips objects, nested arrays and nulls.
 
