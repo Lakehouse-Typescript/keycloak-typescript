@@ -2,9 +2,11 @@
 
 Test application sign-in with a local Keycloak-compatible identity server. Create realms, register OpenID Connect or SAML clients and explore the claims each application receives.
 
-Node.js 22.15+ · [`keycloak-protocol` on npm](https://www.npmjs.com/package/keycloak-protocol) · [Features](https://github.com/Lakehouse-Typescript/keycloak-typescript/blob/main/FEATURES.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE)
+Node.js 22.15+ · [`keycloak-protocol` on npm](https://www.npmjs.com/package/keycloak-protocol) · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/keycloak-typescript/blob/main/FEATURES.md) · [Guide](https://github.com/Lakehouse-Typescript/keycloak-typescript/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE)
 
-## Start locally
+<a id="start-locally"></a>
+
+## Quick start
 
 From this checkout, build the server and prepare the browser consoles. For the HTTP APIs and sign-in forms alone, use `npm run build` in place of `npm run consoles`.
 

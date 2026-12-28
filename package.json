@@ -2,6 +2,14 @@
   "name": "keycloak-protocol",
   "version": "0.1.0",
   "description": "Run a Keycloak-compatible identity server in Node.js to test OpenID Connect, SAML, and service accounts.",
+  "keywords": [
+    "keycloak",
+    "oauth2",
+    "openid-connect",
+    "saml",
+    "identity",
+    "typescript"
+  ],
   "type": "module",
   "license": "Apache-2.0",
   "engines": {
@@ -26,6 +34,8 @@
     "!dist/**/*.map",
     "docs/",
     "README.md",
+    "FEATURES.md",
+    "GUIDE.md",
     "LICENSE"
   ],
   "scripts": {

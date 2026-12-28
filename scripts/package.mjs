@@ -13,9 +13,17 @@ try {
   const [pkg] = JSON.parse(stdout);
   assert.ok(
     pkg.files.every(({ path }) =>
-      /^(dist\/.*\.(js|d\.ts)|docs\/.*\.md|README\.md|LICENSE|package\.json)$/.test(path),
+      /^(dist\/.*\.(js|d\.ts)|docs\/.*\.md|README\.md|FEATURES\.md|GUIDE\.md|LICENSE|package\.json)$/.test(
+        path,
+      ),
     ),
   );
+  for (const name of ['README.md', 'FEATURES.md', 'GUIDE.md']) {
+    assert.ok(
+      pkg.files.some(({ path }) => path === name),
+      name,
+    );
+  }
   await writeFile(
     join(directory, 'package.json'),
     JSON.stringify({ name: 'local-smoke', version: '1.0.0', private: true, type: 'module' }),
