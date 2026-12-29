@@ -4,13 +4,10 @@ import { HttpError } from './http.js';
 import { fromEnvironment } from './management.js';
 import { getCACertificates } from 'node:tls';
 import { createRequire } from 'node:module';
-import { installConsoles } from './consoles.js';
 import { basename, join } from 'node:path';
 import { readFileSync, statSync, readdirSync, existsSync } from 'node:fs';
 import { lookupProviders } from './x509-proxy.js';
 import {
-  createKeycloakServer,
-  migrateRealms,
   type ServerOptions,
   type HttpsOptions,
   type KubernetesClusterOptions,
@@ -45,7 +42,10 @@ Set KC_SPI_X509CERT_LOOKUP__PROVIDER to enable certificate forwarding from trust
 
 Options:
   -h, --help  Show this help
-  --version   Print the version`);
+  --version   Print the version
+
+Example:
+  KC_HTTP_HOST=127.0.0.1 KC_HTTP_PORT=8081 ${cliName} start-dev`);
   process.exit(0);
 }
 const env = process.env;
@@ -67,10 +67,12 @@ try {
   process.exit(2);
 }
 if (process.argv[2] === 'install-consoles') {
+  const { installConsoles } = await import('./consoles.js');
   await installConsoles(consoleDirectory);
   console.log('Installed Keycloak browser resources in ' + consoleDirectory);
   process.exit(0);
 }
+const { createKeycloakServer, migrateRealms } = await import('./index.js');
 const vendor = env.KC_DB ?? 'sqlite';
 function storage(): Storage {
   if (vendor === 'sqlite') return { type: 'sqlite', filename: env.KC_DB_URL ?? 'data/keycloak.sqlite' };

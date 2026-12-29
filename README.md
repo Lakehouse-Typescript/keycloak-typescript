@@ -1,6 +1,6 @@
-# Keycloak TypeScript — OpenID Connect and SAML server for Node.js
+# Keycloak TypeScript
 
-Test application sign-in with a local Keycloak-compatible identity server. Create realms, register OpenID Connect or SAML clients and explore the claims each application receives.
+Test sign-in locally with a Keycloak-compatible server running in Node.js. Create a realm, register an OpenID Connect or SAML client and inspect the claims your application receives.
 
 Node.js 22.15+ · [`keycloak-protocol` on npm](https://www.npmjs.com/package/keycloak-protocol) · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/keycloak-typescript/blob/main/FEATURES.md) · [Guide](https://github.com/Lakehouse-Typescript/keycloak-typescript/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE)
 
@@ -8,14 +8,14 @@ Node.js 22.15+ · [`keycloak-protocol` on npm](https://www.npmjs.com/package/key
 
 ## Quick start
 
-From this checkout, build the server and prepare the browser consoles. For the HTTP APIs and sign-in forms alone, use `npm run build` in place of `npm run consoles`.
+Run these commands from the repository root to build the server and install its browser consoles. If you only need HTTP APIs and sign-in forms, replace `npm run consoles` with `npm run build`.
 
 ```sh
 npm ci
 npm run consoles
 ```
 
-In Bash, choose an initial administrator password. Input stays hidden.
+Start the server in Bash. The prompt hides your initial administrator password as you type.
 
 ```bash
 read -rs -p 'Initial administrator password: ' admin_password
@@ -24,7 +24,9 @@ KC_BOOTSTRAP_ADMIN_USERNAME=admin KC_BOOTSTRAP_ADMIN_PASSWORD="$admin_password" 
 unset admin_password
 ```
 
-Open the [admin console](http://127.0.0.1:8080/admin/master/console/) and sign in as `admin`. Create a realm for your application. Subsequent runs of `npm start` reopen `data/keycloak.sqlite` with your saved account.
+Sign in to the [admin console](http://127.0.0.1:8080/admin/master/console/) as `admin` with that password, then create a realm for your application.
+
+Press Ctrl+C to stop the server. Run `npm start` again to reopen your account and realm from `data/keycloak.sqlite`.
 
 ## Guides
 
