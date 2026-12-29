@@ -44,6 +44,7 @@ import {
 import knex, { type Knex } from 'knex';
 import { mkdir, open } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { createRequire } from 'node:module';
 
 export type Storage = { type: 'sqlite'; filename: string } | { type: 'postgres' | 'mysql'; url: string };
 export type DB = Knex | Knex.Transaction;
@@ -86,6 +87,21 @@ async function addBoundFlow(
       .update({ settings: JSON.stringify({ ...current, [binding]: builtin.alias }) });
   }
 }
+
+function storageDriver(type: 'postgres' | 'mysql') {
+  const driver = type === 'postgres' ? 'pg' : 'mysql2';
+  // Knex resolves drivers relative to its own package.
+  try {
+    createRequire(import.meta.resolve('knex')).resolve(driver);
+  } catch (cause) {
+    if (cause instanceof Error && 'code' in cause && cause.code === 'MODULE_NOT_FOUND') {
+      throw new Error(`For ${type} storage, run npm install ${driver}`, { cause });
+    }
+    throw cause;
+  }
+  return driver;
+}
+
 export async function connect(storage: Storage, federated = true) {
   if (storage.type === 'sqlite' && storage.filename !== ':memory:') {
     await mkdir(dirname(storage.filename), { recursive: true, mode: 0o700 });
@@ -112,7 +128,7 @@ export async function connect(storage: Storage, federated = true) {
             },
           },
         }
-      : { client: storage.type === 'postgres' ? 'pg' : 'mysql2', connection: storage.url },
+      : { client: storageDriver(storage.type), connection: storage.url },
   );
   try {
     const migrations: Record<string, (db: Knex) => Promise<void>> = {

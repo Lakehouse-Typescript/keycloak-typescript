@@ -6,6 +6,17 @@ import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
+for (const [type, driver] of [
+  ['postgres', 'pg'],
+  ['mysql', 'mysql2'],
+]) {
+  assert.throws(() => import.meta.resolve(driver), { code: 'ERR_MODULE_NOT_FOUND' });
+  await assert.rejects(
+    createKeycloakServer({ storage: { type, url: `${type}://127.0.0.1/local` } }),
+    new RegExp(`npm install ${driver}`),
+  );
+}
+
 const bootstrapAdmin = { username: 'admin', password: randomUUID() };
 const server = await createKeycloakServer({
   port: 0,

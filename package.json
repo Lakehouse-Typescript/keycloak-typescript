@@ -149,11 +149,9 @@
     "jose": ">=6.0.0",
     "knex": ">=3.1.0",
     "ldapts": ">=9.3.0",
-    "mysql2": ">=3.0.0",
     "nodemailer": ">=8.0.0",
     "openid-client": ">=6.0.0",
     "otpauth": ">=9.0.0",
-    "pg": ">=8.0.0",
     "pkijs": ">=4.0.0",
     "properties-file": ">=3.0.0",
     "qrcode": ">=1.5.0",
@@ -164,6 +162,18 @@
     "xml-crypto": ">=6.4.0",
     "yaml": ">=2.8.3"
   },
+  "peerDependencies": {
+    "mysql2": ">=3.0.0",
+    "pg": ">=8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "mysql2": {
+      "optional": true
+    },
+    "pg": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@keycloak/keycloak-admin-client": ">=26.0.0",
     "@node-saml/node-saml": ">=5.2.0",
@@ -173,6 +183,8 @@
     "@types/sanitize-html": ">=2.0.0",
     "keycloak-js": ">=26.0.0",
     "mailparser": ">=3.7.0",
+    "mysql2": ">=3.0.0",
+    "pg": ">=8.0.0",
     "playwright-core": ">=1.50.0",
     "prettier": ">=3.0.0",
     "smtp-server": ">=3.17.0",

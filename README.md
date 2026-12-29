@@ -28,6 +28,8 @@ Sign in to the [admin console](http://127.0.0.1:8080/admin/master/console/) as `
 
 Press Ctrl+C to stop the server. Run `npm start` again to reopen your account and realm from `data/keycloak.sqlite`.
 
+SQLite comes with `keycloak-protocol`. For PostgreSQL, run `npm install pg`. For MySQL, run `npm install mysql2`. [Choose a storage backend](GUIDE.md#storage-drivers) when starting the CLI or embedding the server.
+
 ## Guides
 
 - [Connect an application](https://github.com/Lakehouse-Typescript/keycloak-typescript/blob/main/CLIENTS.md) and [preview token claims](https://github.com/Lakehouse-Typescript/keycloak-typescript/blob/main/CLIENTS.md#preview-claims-for-a-user).

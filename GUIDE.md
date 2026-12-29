@@ -132,7 +132,21 @@ save this example as `discovery.mjs` in the repository root. Set
 The script prints the master realm's OpenID Connect discovery document and
 closes the server. Port `0` lets the operating system choose an available port.
 
+### Storage drivers
+
 The library uses a fresh in-memory SQLite database by default. Pass a file path to persist realms, users, keys and sessions.
+
+For a packaged installation, add the driver for your database in the same
+project as `keycloak-protocol`. A development checkout installs both drivers
+with `npm ci`.
+
+| Storage | Install | `KC_DB` or `storage.type` | `KC_DB_URL` |
+| --- | --- | --- | --- |
+| SQLite | Included | `sqlite` | SQLite filename |
+| PostgreSQL | `npm install pg` | `postgres` | PostgreSQL connection URL |
+| MySQL | `npm install mysql2` | `mysql` | MySQL connection URL |
+
+For an embedded PostgreSQL or MySQL server, set `storage.url` to the database connection URL.
 
 ```ts
 import { createKeycloakServer } from 'keycloak-protocol';
