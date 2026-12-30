@@ -2,7 +2,7 @@
 
 Test sign-in locally with a Keycloak-compatible server running in Node.js. Create a realm, register an OpenID Connect or SAML client and inspect the claims your application receives.
 
-Node.js 22.15+ · [`keycloak-protocol` on npm](https://www.npmjs.com/package/keycloak-protocol) · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/keycloak-typescript/blob/main/FEATURES.md) · [Guide](https://github.com/Lakehouse-Typescript/keycloak-typescript/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE)
+Node.js 22.15+ · [`keycloak-protocol` on npm](https://www.npmjs.com/package/keycloak-protocol) · [Quick start](#quick-start) · [CLI](#command-line) · [Features](https://github.com/Lakehouse-Typescript/keycloak-typescript/blob/main/FEATURES.md) · [Guide](https://github.com/Lakehouse-Typescript/keycloak-typescript/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE)
 
 <a id="start-locally"></a>
 
@@ -29,6 +29,12 @@ Sign in to the [admin console](http://127.0.0.1:8080/admin/master/console/) as `
 Press Ctrl+C to stop the server. Run `npm start` again to reopen your account and realm from `data/keycloak.sqlite`.
 
 SQLite comes with `keycloak-protocol`. For PostgreSQL, run `npm install pg`. For MySQL, run `npm install mysql2`. [Choose a storage backend](GUIDE.md#storage-drivers) when starting the CLI or embedding the server.
+
+## Command line
+
+In the checkout, run `node dist/cli.js --help` for server options or `node dist/cli.js --version` to check the version.
+
+The package name is `keycloak-protocol` and the server command is `keycloak`. Use `KC_HTTP_HOST` and `KC_HTTP_PORT` to set the listener before running `start-dev`.
 
 ## Guides
 
