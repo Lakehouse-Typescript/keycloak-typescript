@@ -1,5 +1,5 @@
-import { vcEnabled, vcRoles } from './vc-config.js';
-import { builtIns } from './scopes.js';
+import { vcEnabled, vcRoles } from './oidc/vc-config.js';
+import { builtIns } from './claims/scopes.js';
 import type { Client, Directory, Role } from './model.js';
 import { found } from './http.js';
 

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { usesAccessToken } from '../dist/broker-conditions.js';
-import { mappedAccess } from '../dist/broker-access.js';
+import { usesAccessToken } from '../dist/broker/broker-conditions.js';
+import { mappedAccess } from '../dist/broker/broker-access.js';
 
 const p = { providerId: 'keycloak-oidc', config: { syncMode: 'FORCE' } };
 const mapper = (identityProviderMapper, config) => ({ identityProviderMapper, config });

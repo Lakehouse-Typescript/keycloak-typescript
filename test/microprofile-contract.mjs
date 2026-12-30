@@ -1,5 +1,5 @@
-import { builtinProtocolMappers } from '../dist/mapper-metadata.js';
-import { builtinMappers } from '../dist/builtin-mappers.js';
+import { builtinProtocolMappers } from '../dist/claims/mapper-metadata.js';
+import { builtinMappers } from '../dist/claims/builtin-mappers.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { decodeJwt } from 'jose';

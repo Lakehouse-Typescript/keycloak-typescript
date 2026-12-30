@@ -1,13 +1,13 @@
-import { seedAdminClients } from './admin-client.js';
-import { associateTickets } from './ticket-owner.js';
-import { samlSource } from './saml-source.js';
-import { adjustClientSessions, timeoutKeys } from './session-policy.js';
-import { otpData } from './otp-data.js';
-import { recoveryDefault, recoveryProvider } from './recovery-config.js';
-import { seedRegistrationPolicies } from './registration-policy.js';
-import { defaultProfile } from './user-profile.js';
-import { builtinMappers } from './builtin-mappers.js';
-import { realmKeys } from './realm-keys.js';
+import { seedAdminClients } from './admin/admin-client.js';
+import { associateTickets } from './sessions/ticket-owner.js';
+import { samlSource } from './saml/saml-source.js';
+import { adjustClientSessions, timeoutKeys } from './sessions/session-policy.js';
+import { otpData } from './authentication/otp-data.js';
+import { recoveryDefault, recoveryProvider } from './authentication/recovery-config.js';
+import { seedRegistrationPolicies } from './authentication/registration-policy.js';
+import { defaultProfile } from './account/user-profile.js';
+import { builtinMappers } from './claims/builtin-mappers.js';
+import { realmKeys } from './realm/realm-keys.js';
 import {
   addBrokerFlow,
   steps,
@@ -25,8 +25,8 @@ import {
   clientAuthFlow,
   dockerFlow,
   allFlows,
-} from './flows.js';
-import { storePassword } from './credentials.js';
+} from './browser/flows.js';
+import { storePassword } from './authentication/credentials.js';
 import { defaults } from './defaults.js';
 import { Directory, realmByName } from './model.js';
 import {
@@ -40,7 +40,7 @@ import {
   seedOfflineScope,
   seedApplicationScopes,
   seedSamlScope,
-} from './scopes.js';
+} from './claims/scopes.js';
 import knex, { type Knex } from 'knex';
 import { mkdir, open } from 'node:fs/promises';
 import { dirname } from 'node:path';

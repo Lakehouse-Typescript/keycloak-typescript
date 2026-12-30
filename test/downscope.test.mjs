@@ -5,8 +5,8 @@ import { decodeJwt } from 'jose';
 import { fixture, post } from './fixture.mjs';
 import { claimRule } from './exchange-policy-contract.mjs';
 import { downscopeFixture, reduceScopes } from './downscope-contract.mjs';
-import { checkSubjectPolicies } from '../dist/client-policies.js';
-import { downscopedToken, grantTokenId, tokenGrant } from '../dist/token-context.js';
+import { checkSubjectPolicies } from '../dist/clients/client-policies.js';
+import { downscopedToken, grantTokenId, tokenGrant } from '../dist/oidc/token-context.js';
 
 const setup = async (t, settings) => {
   const { admin } = await fixture(t);

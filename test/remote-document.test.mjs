@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { boundedBody, boundedDocument, maxSize } from '../dist/remote-document.js';
+import { boundedBody, boundedDocument, maxSize } from '../dist/providers/remote-document.js';
 
 test('bounded documents decode reused chunks including split UTF-8 characters', async () => {
   async function* bytes() {
@@ -21,8 +21,13 @@ test('bounded documents stop oversized or invalid responses without waiting for 
   for (const chunk of [new Uint8Array(maxSize + 1), Uint8Array.of(0xff)]) {
     let canceled = false;
     const body = new ReadableStream({
-      start(controller) { controller.enqueue(chunk); },
-      cancel() { canceled = true; return new Promise(() => {}); },
+      start(controller) {
+        controller.enqueue(chunk);
+      },
+      cancel() {
+        canceled = true;
+        return new Promise(() => {});
+      },
     });
     await assert.rejects(boundedDocument(new Response(body)));
     assert.equal(canceled, true);

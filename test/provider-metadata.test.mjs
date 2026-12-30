@@ -4,9 +4,9 @@ import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { getJwksCache } from 'openid-client';
 import { fixture } from './fixture.mjs';
-import { KeyCacheReset } from '../dist/provider-key-cache.js';
-import { remoteClient } from '../dist/broker-client.js';
-import { reloadProviderKeys } from '../dist/provider-metadata.js';
+import { KeyCacheReset } from '../dist/providers/provider-key-cache.js';
+import { remoteClient } from '../dist/broker/broker-client.js';
+import { reloadProviderKeys } from '../dist/providers/provider-metadata.js';
 
 const reject = (work) => assert.rejects(work, (e) => e.response?.status === 400);
 async function source(t, handler) {

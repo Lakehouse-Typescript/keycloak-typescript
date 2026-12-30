@@ -1,7 +1,7 @@
 import { fail } from '../http.js';
-import { requiresDPoP, thumbprint } from '../dpop.js';
-import { validCertificate } from '../mtls.js';
-import type { Tokens } from '../tokens.js';
+import { requiresDPoP, thumbprint } from '../oidc/dpop.js';
+import { validCertificate } from '../certificates/mtls.js';
+import type { Tokens } from '../oidc/tokens.js';
 import type { Client } from '../model.js';
 
 export type PermissionClaims = Record<string, string[]>;

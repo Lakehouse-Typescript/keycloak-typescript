@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { createLocalJWKSet, jwtVerify } from 'jose';
 import { connect } from '../dist/database.js';
 import { realmByName, Directory } from '../dist/model.js';
-import { LogoutBatch } from '../dist/backchannel-logout.js';
+import { LogoutBatch } from '../dist/sessions/backchannel-logout.js';
 import { submit } from './forms.mjs';
 import { setup, realm, redirect_uri, success } from './session-fixture.mjs';
 

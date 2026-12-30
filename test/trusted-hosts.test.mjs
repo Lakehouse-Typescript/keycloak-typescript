@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SourceHost, trustedName } from '../dist/trusted-hosts.js';
+import { SourceHost, trustedName } from '../dist/providers/trusted-hosts.js';
 import { fixture } from './fixture.mjs';
 import { registrationRequest as request, spDescription } from './registration-contract.mjs';
 import { policy, profile, auto } from './client-policy-contract.mjs';

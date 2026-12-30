@@ -12,7 +12,7 @@ import { fixture, tenant, post } from './fixture.mjs';
 import { audienceMapper } from './exchange.mjs';
 import { privateMapper } from './pairwise-contract.mjs';
 import { registrationRequest } from './registration-contract.mjs';
-import { pairwiseSubject } from '../dist/pairwise.js';
+import { pairwiseSubject } from '../dist/oidc/pairwise.js';
 
 const first = 'https://one.example.org/finish',
   second = 'https://two.example.org/finish';

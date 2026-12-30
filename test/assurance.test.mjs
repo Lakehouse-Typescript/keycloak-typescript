@@ -10,7 +10,7 @@ import { fixture, post } from './fixture.mjs';
 import { cookie, submit } from './forms.mjs';
 import { contextFixture, stepFlow, essential, levelProvider } from './assurance-contract.mjs';
 import { credentialApi } from './account-credentials-contract.mjs';
-import { priorLevel } from '../dist/assurance.js';
+import { priorLevel } from '../dist/authentication/assurance.js';
 
 const realm = 'step';
 const acr = (tokens, expected) => {

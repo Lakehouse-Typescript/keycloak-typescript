@@ -1,4 +1,4 @@
-import { KubernetesMetadata } from '../dist/kubernetes-metadata.js';
+import { KubernetesMetadata } from '../dist/integrations/kubernetes-metadata.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';

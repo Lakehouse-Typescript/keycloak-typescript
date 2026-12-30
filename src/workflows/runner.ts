@@ -1,12 +1,12 @@
 import type { Knex } from 'knex';
 import { Directory, realmByName, type User } from '../model.js';
-import { escape, allowed } from '../browser-page.js';
-import { deliver, type MailDelivery } from '../mail.js';
-import { issueEmail } from '../email-actions.js';
-import { Tokens } from '../tokens.js';
+import { escape, allowed } from '../browser/browser-page.js';
+import { deliver, type MailDelivery } from '../mail/mail.js';
+import { issueEmail } from '../mail/email-actions.js';
+import { Tokens } from '../oidc/tokens.js';
 import { fail, found } from '../http.js';
-import { removeClient } from '../realm-import.js';
-import { findGroup } from '../realm-export.js';
+import { removeClient } from '../realm/realm-import.js';
+import { findGroup } from '../realm/realm-export.js';
 import { delay, kind, values, type Step, type Workflow } from './definition.js';
 import { activate, changeGroup, changeLink, model, signal, type Job, type Trigger } from './state.js';
 

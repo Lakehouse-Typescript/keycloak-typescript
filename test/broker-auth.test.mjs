@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { createLocalJWKSet, jwtVerify } from 'jose';
 import { providerType } from './key-contract.mjs';
-import { brokerAuth } from '../dist/broker-auth.js';
+import { brokerAuth } from '../dist/broker/broker-auth.js';
 import { alias, clientId, example } from './broker-auth-fixture.mjs';
 
 test('Pinned broker keys verify ID tokens and signed UserInfo independently and follow explicit JWKS selection', async (t) => {

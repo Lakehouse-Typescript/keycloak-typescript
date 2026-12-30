@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { fixture, tenant, post } from './fixture.mjs';
 import { deviceActivityContract, desktop, mobile } from './account-devices-contract.mjs';
-import { deviceInfo } from '../dist/device-activity.js';
+import { deviceInfo } from '../dist/account/device-activity.js';
 const realm = 'teams';
 async function login(app, password, header = desktop, scope = 'openid') {
   const result = await post(

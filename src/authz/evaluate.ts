@@ -1,4 +1,4 @@
-import { validatedUser } from '../ldap-validation.js';
+import { validatedUser } from '../ldap/ldap-validation.js';
 import { Resources } from './resources.js';
 import type { PermissionClaims } from './claims.js';
 import { sharedScopes } from './sharing.js';
@@ -6,8 +6,8 @@ import { RE2JS } from 're2js';
 import { policyAttribute, previewAttributes } from './attributes.js';
 import { fail, found, object, string } from '../http.js';
 import type { Client, Directory, User, Data } from '../model.js';
-import { exampleToken } from '../oidc-claims.js';
-import { effective } from '../scopes.js';
+import { exampleToken } from '../oidc/oidc-claims.js';
+import { effective } from '../claims/scopes.js';
 import {
   array,
   permission,

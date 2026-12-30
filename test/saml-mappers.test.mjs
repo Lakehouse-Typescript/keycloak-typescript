@@ -11,7 +11,7 @@ import { fixture, tenant } from './fixture.mjs';
 import { submit } from './forms.mjs';
 import { certificate, serviceProvider } from './saml-contract.mjs';
 import { samlMap } from './saml-mapper-contract.mjs';
-import { parse, verifyElement } from '../dist/saml-xml.js';
+import { parse, verifyElement } from '../dist/saml/saml-xml.js';
 import { bindLimit, evict, limits } from './session-count.mjs';
 
 const entity = 'https://provider.example.org/sp',

@@ -1,5 +1,5 @@
-import { enableVerifiableCredentials } from './vc-config.js';
-import { configurePasswordLists, type PasswordBlacklistOptions } from './password-denylist.js';
+import { enableVerifiableCredentials } from './oidc/vc-config.js';
+import { configurePasswordLists, type PasswordBlacklistOptions } from './account/password-denylist.js';
 import { resolve } from 'node:path';
 import {
   readRealms,
@@ -7,56 +7,56 @@ import {
   type RealmExport,
   type RealmImport,
   type RealmLocation,
-} from './realm-files.js';
-import { enableAdminV2 } from './admin-v2.js';
-import { enableParameters } from './parameterized-scopes.js';
-import { configureKeyStores, type JavaKeyStores } from './java-keystore.js';
-export type { JavaKeyStores } from './java-keystore.js';
-import { enableDocker } from './docker-config.js';
-import { proxyTrust } from './proxy-trust.js';
-import { KubernetesMetadata, type KubernetesClusterOptions } from './kubernetes-metadata.js';
-export type { KubernetesClusterOptions } from './kubernetes-metadata.js';
-import { enableFederation } from './federated-config.js';
-import { retryDirectoryRead } from './ldap-validation.js';
-import { runDirectories } from './ldap-scheduler.js';
-import { endpoint as ldapEndpoint } from './ldap-config.js';
-import { NonceChallenge, requireNonce } from './dpop-nonce.js';
-import { SmtpTokens } from './smtp-oauth.js';
-import { KeyCacheReset } from './provider-key-cache.js';
-import { management, type ManagementOptions } from './management.js';
-export type { ManagementOptions } from './management.js';
-export type { MetricsOptions, EventTag } from './metrics.js';
-import type { X509LookupOptions } from './x509-proxy.js';
-export type { X509LookupOptions } from './x509-proxy.js';
-import { forwardedCertificates, httpsListener, type HttpsOptions } from './mtls.js';
-export type { HttpsOptions } from './mtls.js';
-import { LogoutBatch } from './backchannel-logout.js';
-import { ClientTypeError } from './client-types.js';
+} from './realm/realm-files.js';
+import { enableAdminV2 } from './admin/admin-v2.js';
+import { enableParameters } from './claims/parameterized-scopes.js';
+import { configureKeyStores, type JavaKeyStores } from './certificates/java-keystore.js';
+export type { JavaKeyStores } from './certificates/java-keystore.js';
+import { enableDocker } from './integrations/docker-config.js';
+import { proxyTrust } from './certificates/proxy-trust.js';
+import { KubernetesMetadata, type KubernetesClusterOptions } from './integrations/kubernetes-metadata.js';
+export type { KubernetesClusterOptions } from './integrations/kubernetes-metadata.js';
+import { enableFederation } from './broker/federated-config.js';
+import { retryDirectoryRead } from './ldap/ldap-validation.js';
+import { runDirectories } from './ldap/ldap-scheduler.js';
+import { endpoint as ldapEndpoint } from './ldap/ldap-config.js';
+import { NonceChallenge, requireNonce } from './oidc/dpop-nonce.js';
+import { SmtpTokens } from './mail/smtp-oauth.js';
+import { KeyCacheReset } from './providers/provider-key-cache.js';
+import { management, type ManagementOptions } from './observability/management.js';
+export type { ManagementOptions } from './observability/management.js';
+export type { MetricsOptions, EventTag } from './observability/metrics.js';
+import type { X509LookupOptions } from './certificates/x509-proxy.js';
+export type { X509LookupOptions } from './certificates/x509-proxy.js';
+import { forwardedCertificates, httpsListener, type HttpsOptions } from './certificates/mtls.js';
+export type { HttpsOptions } from './certificates/mtls.js';
+import { LogoutBatch } from './sessions/backchannel-logout.js';
+import { ClientTypeError } from './clients/client-types.js';
 import { workflowRunner } from './workflows/runner.js';
-import { AdapterNotifications } from './client-nodes.js';
-import { ProfileError } from './user-profile.js';
-import { realmKeys } from './realm-keys.js';
-import { approvedOrigins } from './provider-url.js';
-import type { EmailSender } from './mail.js';
-export type { EmailMessage, EmailSender } from './mail.js';
-import { purgeEvents } from './events.js';
-import { passwordHash } from './password-hash.js';
-import { consoleApi } from './console-api.js';
-import { registerConsoles } from './consoles.js';
+import { AdapterNotifications } from './clients/client-nodes.js';
+import { ProfileError } from './account/user-profile.js';
+import { realmKeys } from './realm/realm-keys.js';
+import { approvedOrigins } from './providers/provider-url.js';
+import type { EmailSender } from './mail/mail.js';
+export type { EmailMessage, EmailSender } from './mail/mail.js';
+import { purgeEvents } from './observability/events.js';
+import { passwordHash } from './account/password-hash.js';
+import { consoleApi } from './admin/console-api.js';
+import { registerConsoles } from './admin/consoles.js';
 import Fastify, { type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
 import formbody from '@fastify/formbody';
 import { connect, duplicate, type Storage, type DB } from './database.js';
 import { createRealm, Directory, realmByName } from './model.js';
 import { fail, found, HttpError, now, random } from './http.js';
-import { Tokens } from './tokens.js';
-import { oidc, type OidcOptions } from './oidc.js';
-export type { OidcOptions } from './oidc.js';
-import { admin } from './admin.js';
+import { Tokens } from './oidc/tokens.js';
+import { oidc, type OidcOptions } from './oidc/oidc.js';
+export type { OidcOptions } from './oidc/oidc.js';
+import { admin } from './admin/admin.js';
 
 export type { Storage } from './database.js';
 export type { Client, User, Role, Group } from './model.js';
-export type { PasswordBlacklistOptions } from './password-denylist.js';
+export type { PasswordBlacklistOptions } from './account/password-denylist.js';
 export interface ServerOptions {
   passwordBlacklist?: PasswordBlacklistOptions;
   javaKeyStores?: JavaKeyStores;
@@ -549,7 +549,7 @@ function configureFeatures(
   if (options.features?.some((f) => f === 'docker' || f === 'docker:v1'))
     enableDocker(db, options.dockerDefaultAllowAll === true);
 }
-export type { RealmExport, RealmImport, UserExportStrategy, RealmFileResult } from './realm-files.js';
+export type { RealmExport, RealmImport, UserExportStrategy, RealmFileResult } from './realm/realm-files.js';
 export async function migrateRealms(
   options: ServerOptions & { storage: Storage },
   command: { action: 'import'; options: RealmImport } | { action: 'export'; options: RealmExport },

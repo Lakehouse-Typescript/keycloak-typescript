@@ -8,7 +8,7 @@ import { decodeJwt } from 'jose';
 import { fixture, tenant, post } from './fixture.mjs';
 import { light, allowInfo, supportJwt, fixedClaim } from './lightweight-contract.mjs';
 import { audienceMapper } from './exchange.mjs';
-import { grantTokenId, tokenGrant } from '../dist/token-context.js';
+import { grantTokenId, tokenGrant } from '../dist/oidc/token-context.js';
 
 async function setup(t, options = {}, attributes = {}, mappers = []) {
   const app = await fixture(t, options),

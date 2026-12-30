@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import type { Directory, Client, User } from '../model.js';
 import { object, fail, params, pagination } from '../http.js';
-import { noContent } from '../admin-helpers.js';
+import { noContent } from '../admin/admin-helpers.js';
 import { readServer, withServerLock, type Resource, type Server } from './store.js';
 import type { Grant, Selection } from './evaluate.js';
 

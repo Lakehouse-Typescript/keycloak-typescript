@@ -1,43 +1,43 @@
-import { vcEnabled, naturalPersonScopes } from './vc-config.js';
-import { adminStore, detachAdminResources } from './admin-v2.js';
-import { seedAdminClients } from './admin-client.js';
-import { dockerSettings, dockerProtocol, dockerBuiltin, dockerAlias } from './docker-config.js';
-import { federation, federated, saveMapping } from './federated-config.js';
-import { validatedUser } from './ldap-validation.js';
-import { liveMemberships, type DirectoryGrants } from './ldap-membership.js';
-import { directoryLogin, forLocalStorage } from './ldap.js';
-import type { LdapAccess } from './ldap-config.js';
-import type { SourceHost } from './trusted-hosts.js';
-import { levels, validateClientLevels } from './assurance.js';
-import { realmDescriptorSettings, type DescriptorSettings } from './saml-descriptor-settings.js';
-import { samlSource } from './saml-source.js';
-import { type LogoutBatch, removeSessions } from './backchannel-logout.js';
-import type { SessionLimit } from './session-count.js';
-import { importedTypes, typedInput } from './client-types.js';
+import { vcEnabled, naturalPersonScopes } from './oidc/vc-config.js';
+import { adminStore, detachAdminResources } from './admin/admin-v2.js';
+import { seedAdminClients } from './admin/admin-client.js';
+import { dockerSettings, dockerProtocol, dockerBuiltin, dockerAlias } from './integrations/docker-config.js';
+import { federation, federated, saveMapping } from './broker/federated-config.js';
+import { validatedUser } from './ldap/ldap-validation.js';
+import { liveMemberships, type DirectoryGrants } from './ldap/ldap-membership.js';
+import { directoryLogin, forLocalStorage } from './ldap/ldap.js';
+import type { LdapAccess } from './ldap/ldap-config.js';
+import type { SourceHost } from './providers/trusted-hosts.js';
+import { levels, validateClientLevels } from './authentication/assurance.js';
+import { realmDescriptorSettings, type DescriptorSettings } from './saml/saml-descriptor-settings.js';
+import { samlSource } from './saml/saml-source.js';
+import { type LogoutBatch, removeSessions } from './sessions/backchannel-logout.js';
+import type { SessionLimit } from './sessions/session-count.js';
+import { importedTypes, typedInput } from './clients/client-types.js';
 import { signal } from './workflows/state.js';
-import { nodeSettings, timestamp } from './client-nodes.js';
+import { nodeSettings, timestamp } from './clients/client-nodes.js';
 import {
   policySettings,
   applyClientPolicies,
   loadPolicyRoles,
   type ClientPolicySettings,
   type UpdateSource,
-} from './client-policies.js';
-import { clientCredential } from './client-secrets.js';
-import { seedRegistrationPolicies } from './registration-policy.js';
-import { restoreAuthentication } from './realm-flows.js';
-import { defaultProfile, type ProfileConfig } from './user-profile.js';
+} from './clients/client-policies.js';
+import { clientCredential } from './clients/client-secrets.js';
+import { seedRegistrationPolicies } from './authentication/registration-policy.js';
+import { restoreAuthentication } from './realm/realm-flows.js';
+import { defaultProfile, type ProfileConfig } from './account/user-profile.js';
 import {
   adjustClientSessions,
   timeoutKeys,
   validateRealmTimeouts,
   validateTimeouts,
-} from './session-policy.js';
-import { cibaSettings, validateCiba, type cibaDefaults } from './ciba-config.js';
-import { validateClientKeys } from './client-keys.js';
+} from './sessions/session-policy.js';
+import { cibaSettings, validateCiba, type cibaDefaults } from './oidc/ciba-config.js';
+import { validateClientKeys } from './clients/client-keys.js';
 import { configure, removeOwnedResources } from './authz/store.js';
-import { smtpSettings, publicSmtp } from './mail.js';
-import { validatePasswordLists, parsePasswordPolicy, passwordHashPolicy } from './password-policy.js';
+import { smtpSettings, publicSmtp } from './mail/mail.js';
+import { validatePasswordLists, parsePasswordPolicy, passwordHashPolicy } from './account/password-policy.js';
 import {
   seedAuthentication,
   brokerFlowAlias,
@@ -48,19 +48,19 @@ import {
   updateOverrides,
   type FlowOverrides,
   type Authentication,
-} from './flows.js';
-import { webAuthnSettings, type WebAuthnSettings } from './webauthn-policy.js';
-import { eventSettings, type EventSettings } from './events.js';
-import { localeName } from './localization.js';
-import { verifyOtp } from './otp.js';
-import { requestMetrics } from './metrics.js';
+} from './browser/flows.js';
+import { webAuthnSettings, type WebAuthnSettings } from './authentication/webauthn-policy.js';
+import { eventSettings, type EventSettings } from './observability/events.js';
+import { localeName } from './browser/localization.js';
+import { verifyOtp } from './authentication/otp.js';
+import { requestMetrics } from './observability/metrics.js';
 import {
   refreshPassword,
   adminPassword,
   storePassword,
   userPassword,
   type PasswordReplacement,
-} from './credentials.js';
+} from './authentication/credentials.js';
 import { defaults } from './defaults.js';
 import {
   applyScopeNames,
@@ -74,10 +74,10 @@ import {
   parseMappers,
   type ClientScope,
   type Mapper,
-} from './scopes.js';
+} from './claims/scopes.js';
 import { randomUUID } from 'node:crypto';
-import { passwordParameters, passwordHash, verifyPassword } from './password-hash.js';
-import { realmKeys, renewCertificates, signatureAlgorithms, type RealmKeys } from './realm-keys.js';
+import { passwordParameters, passwordHash, verifyPassword } from './account/password-hash.js';
+import { realmKeys, renewCertificates, signatureAlgorithms, type RealmKeys } from './realm/realm-keys.js';
 import type { DB } from './database.js';
 import { fail, found, GrantError, now, object, string, strings } from './http.js';
 

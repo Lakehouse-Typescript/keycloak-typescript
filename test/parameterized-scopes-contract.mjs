@@ -1,5 +1,5 @@
-import { parameterMappers } from '../dist/mapper-metadata.js';
-import { parameterTypes } from '../dist/parameterized-scopes.js';
+import { parameterMappers } from '../dist/claims/mapper-metadata.js';
+import { parameterTypes } from '../dist/claims/parameterized-scopes.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { decodeJwt } from 'jose';

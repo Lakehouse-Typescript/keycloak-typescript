@@ -208,8 +208,8 @@ test('Unusable provider settings fail before the realm policy changes', async (t
 });
 test('A concurrent reset or policy edit supersedes an in-flight password refresh', async (t) => {
   const { connect } = await import('../dist/database.js');
-  const { refreshPassword, userPassword } = await import('../dist/credentials.js');
-  const { passwordHash } = await import('../dist/password-hash.js');
+  const { refreshPassword, userPassword } = await import('../dist/authentication/credentials.js');
+  const { passwordHash } = await import('../dist/account/password-hash.js');
   const { realmByName } = await import('../dist/model.js');
   const dir = await mkdtemp(join(tmpdir(), 'password-refresh-'));
   t.after(() => rm(dir, { recursive: true, force: true }));

@@ -1,11 +1,11 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { parseDocument, stringify } from 'yaml';
-import { created, noContent, type Query } from '../admin-helpers.js';
+import { created, noContent, type Query } from '../admin/admin-helpers.js';
 import { digest, fail, found, page } from '../http.js';
 import type { Directory } from '../model.js';
 import { definition, delay, kind, type Workflow } from './definition.js';
 import { activate, definitions, migrate, model, scheduled } from './state.js';
-import { allowed } from '../browser-page.js';
+import { allowed } from '../browser/browser-page.js';
 
 function input(req: FastifyRequest) {
   if (typeof req.body !== 'string' || !req.headers['content-type']?.startsWith('application/yaml'))

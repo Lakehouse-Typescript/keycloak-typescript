@@ -1,5 +1,5 @@
 import { test } from 'node:test';
-import { isoDate, localDate } from '../dist/profile-date.js';
+import { isoDate, localDate } from '../dist/account/profile-date.js';
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';

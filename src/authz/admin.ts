@@ -1,8 +1,8 @@
-import { activeV2, adminStore, authorizationSchema, pruneAdminResources } from '../admin-v2.js';
+import { activeV2, adminStore, authorizationSchema, pruneAdminResources } from '../admin/admin-v2.js';
 import { Resources } from './resources.js';
 import { uriResources } from './paths.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { matches, noContent } from '../admin-helpers.js';
+import { matches, noContent } from '../admin/admin-helpers.js';
 import { fail, found, object, page, params, string } from '../http.js';
 import type { Client, Directory } from '../model.js';
 import {

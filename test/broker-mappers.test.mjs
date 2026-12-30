@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { brokerNames, mappedAttributes } from '../dist/broker-mappers.js';
+import { brokerNames, mappedAttributes } from '../dist/broker/broker-mappers.js';
 
 const provider = {
   alias: 'Office',

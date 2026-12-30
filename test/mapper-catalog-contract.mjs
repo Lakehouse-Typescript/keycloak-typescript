@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { decodeJwt } from 'jose';
-import { mapperTypes } from '../dist/mapper-metadata.js';
+import { mapperTypes } from '../dist/claims/mapper-metadata.js';
 import { masterAdmin } from './fixture.mjs';
 import { claimsFixture, mapper } from './requested-claims-contract.mjs';
 

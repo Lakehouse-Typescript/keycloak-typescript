@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { fixture, tenant, post } from './fixture.mjs';
 import { accountApiContract } from './account-api-contract.mjs';
-import { metricRoute } from '../dist/metric-routes.js';
+import { metricRoute } from '../dist/observability/metric-routes.js';
 
 test('Versioned and default account endpoints follow the Java access and profile contract', async (t) => {
   await accountApiContract((await fixture(t)).admin);

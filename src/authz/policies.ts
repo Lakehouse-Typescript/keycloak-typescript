@@ -1,5 +1,5 @@
-import { adminStore, bindAdminPermission } from '../admin-v2.js';
-import { matches } from '../admin-helpers.js';
+import { adminStore, bindAdminPermission } from '../admin/admin-v2.js';
+import { matches } from '../admin/admin-helpers.js';
 import { randomUUID } from 'node:crypto';
 import { Resources } from './resources.js';
 import { RE2JS } from 're2js';

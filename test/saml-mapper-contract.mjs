@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { DOMParser } from '@xmldom/xmldom';
-import { mapperTypes, builtinProtocolMappers } from '../dist/mapper-metadata.js';
+import { mapperTypes, builtinProtocolMappers } from '../dist/claims/mapper-metadata.js';
 import { masterAdmin, tenant } from './fixture.mjs';
 import { serviceProvider } from './saml-contract.mjs';
 import { submit } from './forms.mjs';

@@ -4,9 +4,14 @@ import { TOTP } from 'otpauth';
 import { reviewFixture } from './broker-review-contract.mjs';
 import { postFlow } from './post-broker-contract.mjs';
 import { submit } from './forms.mjs';
-import { factors, flowModel, execution, orderedMethods } from '../dist/flows.js';
-import { postBrokerFlow, postBrokerFactor } from '../dist/post-broker.js';
-import { setChallenge, switchMethod, validateMethods, finishMethod } from '../dist/factor-selection.js';
+import { factors, flowModel, execution, orderedMethods } from '../dist/browser/flows.js';
+import { postBrokerFlow, postBrokerFactor } from '../dist/broker/post-broker.js';
+import {
+  setChallenge,
+  switchMethod,
+  validateMethods,
+  finishMethod,
+} from '../dist/authentication/factor-selection.js';
 
 const otp = { id: 'code', kind: 'otp' };
 const key = { id: 'key', kind: 'webauthn' };

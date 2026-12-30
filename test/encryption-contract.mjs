@@ -3,7 +3,7 @@ import { randomUUID, createPrivateKey, createPublicKey, X509Certificate } from '
 import { compactDecrypt, createLocalJWKSet, jwtVerify, exportJWK } from 'jose';
 import { generate } from 'selfsigned';
 import { masterAdmin, post, tenant } from './fixture.mjs';
-import { readCertificate } from '../dist/keystore.js';
+import { readCertificate } from '../dist/certificates/keystore.js';
 
 export function uploadForm(keystoreFormat, data, settings = {}) {
   const form = new FormData();

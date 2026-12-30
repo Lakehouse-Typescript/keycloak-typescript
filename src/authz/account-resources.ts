@@ -1,8 +1,8 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import type { Tokens } from '../tokens.js';
+import type { Tokens } from '../oidc/tokens.js';
 import type { Client, Directory, User } from '../model.js';
 import { object, fail, params, pagination, string, strings } from '../http.js';
-import { noContent } from '../admin-helpers.js';
+import { noContent } from '../admin/admin-helpers.js';
 import { array, withServerLock, resolve, type Resource, type Server } from './store.js';
 import { shareKey, shareRow, type Share } from './sharing.js';
 

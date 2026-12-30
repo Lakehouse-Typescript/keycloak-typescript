@@ -5,11 +5,11 @@ import { decodeJwt } from 'jose';
 import { fixture, post } from './fixture.mjs';
 import { attributeFixture, hardcoded, scopedPreview } from './authorization-attributes-contract.mjs';
 import { push } from './uma-claims-contract.mjs';
-import { claimPath, writeClaim } from '../dist/claim-mapping.js';
+import { claimPath, writeClaim } from '../dist/claims/claim-mapping.js';
 import { policyAttribute, previewAttributes } from '../dist/authz/attributes.js';
-import { mappedClaims } from '../dist/scopes.js';
+import { mappedClaims } from '../dist/claims/scopes.js';
 import { noteMapper } from './broker-notes-contract.mjs';
-import { noteClaims } from '../dist/session-notes.js';
+import { noteClaims } from '../dist/sessions/session-notes.js';
 
 test('Claim writers preserve sibling fields and scalar parents and isolate token fields', () => {
   const base = Object.freeze({ office: Object.freeze({ city: 'Delft' }), description: 'Example' });

@@ -1,4 +1,4 @@
-import { claimPath } from '../claim-mapping.js';
+import { claimPath } from '../claims/claim-mapping.js';
 import { fail, object } from '../http.js';
 import type { Data } from '../model.js';
 import type { PermissionClaims } from './claims.js';

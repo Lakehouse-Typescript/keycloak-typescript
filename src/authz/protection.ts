@@ -1,12 +1,12 @@
-import { adminStore } from '../admin-v2.js';
+import { adminStore } from '../admin/admin-v2.js';
 import { ownerPolicies } from './owner-policies.js';
 import { Resources } from './resources.js';
 import { uriResources } from './paths.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { fail, object, page, params, string, strings } from '../http.js';
-import type { Tokens } from '../tokens.js';
-import { ticket } from '../tickets.js';
-import { matches, noContent } from '../admin-helpers.js';
+import type { Tokens } from '../oidc/tokens.js';
+import { ticket } from '../sessions/tickets.js';
+import { matches, noContent } from '../admin/admin-helpers.js';
 import {
   array,
   editServer,

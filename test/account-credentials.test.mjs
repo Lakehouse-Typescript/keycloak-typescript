@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { fixture, tenant, post } from './fixture.mjs';
 import { credentialContract } from './account-credentials-contract.mjs';
-import { metricRoute } from '../dist/metric-routes.js';
+import { metricRoute } from '../dist/observability/metric-routes.js';
 
 test('Account credential discovery, labels and read-only access follow the Java contract', async (t) => {
   await credentialContract((await fixture(t)).admin);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkSubjectPolicies } from '../dist/client-policies.js';
+import { checkSubjectPolicies } from '../dist/clients/client-policies.js';
 import { claimRule } from './exchange-policy-contract.mjs';
 
 test('Claim presence accepts false and zero and only considers own top-level properties', () => {

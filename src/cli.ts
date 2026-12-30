@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-import { realmFileCommand } from './realm-file-cli.js';
+import { realmFileCommand } from './realm/realm-file-cli.js';
 import { HttpError } from './http.js';
-import { fromEnvironment } from './management.js';
+import { fromEnvironment } from './observability/management.js';
 import { getCACertificates } from 'node:tls';
 import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import { readFileSync, statSync, readdirSync, existsSync } from 'node:fs';
-import { lookupProviders } from './x509-proxy.js';
+import { lookupProviders } from './certificates/x509-proxy.js';
 import {
   type ServerOptions,
   type HttpsOptions,
@@ -67,7 +67,7 @@ try {
   process.exit(2);
 }
 if (process.argv[2] === 'install-consoles') {
-  const { installConsoles } = await import('./consoles.js');
+  const { installConsoles } = await import('./admin/consoles.js');
   await installConsoles(consoleDirectory);
   console.log('Installed Keycloak browser resources in ' + consoleDirectory);
   process.exit(0);

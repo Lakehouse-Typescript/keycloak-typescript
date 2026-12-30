@@ -1,13 +1,13 @@
-import { acrClaim } from '../assurance.js';
+import { acrClaim } from '../authentication/assurance.js';
 import type { JWTPayload } from 'jose';
 import type { Client, Directory, User } from '../model.js';
-import type { Session } from '../tokens.js';
+import type { Session } from '../oidc/tokens.js';
 import type { Grant } from './evaluate.js';
-import { tokenClaims } from '../oidc-claims.js';
-import { effective } from '../scopes.js';
-import { sessionNotes } from '../session-notes.js';
-import { lightweightToken, transientToken } from '../token-context.js';
-import { pairwiseSubject } from '../pairwise.js';
+import { tokenClaims } from '../oidc/oidc-claims.js';
+import { effective } from '../claims/scopes.js';
+import { sessionNotes } from '../sessions/session-notes.js';
+import { lightweightToken, transientToken } from '../oidc/token-context.js';
+import { pairwiseSubject } from '../oidc/pairwise.js';
 
 export function hasAudience(audience: JWTPayload['aud'], client: string) {
   return Array.isArray(audience) ? audience.includes(client) : audience === client;

@@ -7,7 +7,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fixture, tenant } from './fixture.mjs';
 import { passwordLists, listContract, words, bloom } from './password-list-contract.mjs';
-import { PasswordBloom } from '../dist/password-bloom.js';
+import { PasswordBloom } from '../dist/account/password-bloom.js';
 import { migrateRealms } from '../dist/index.js';
 import { submit } from './forms.mjs';
 

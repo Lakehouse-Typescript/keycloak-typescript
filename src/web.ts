@@ -1,7 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { fail } from './http.js';
 import type { Client } from './model.js';
-import type { Tokens } from './tokens.js';
+import type { Tokens } from './oidc/tokens.js';
 
 export function allowOrigin(client: Client, origin: string) {
   if (!client.enabled || origin === 'null') return false;

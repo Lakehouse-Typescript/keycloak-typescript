@@ -10,8 +10,8 @@ import { fixture, post, tenant } from './fixture.mjs';
 import { cookie, submit } from './forms.mjs';
 import { configureNotes, noteMapper, noteMappers } from './broker-notes-contract.mjs';
 import { reviewSetup } from './broker-review-contract.mjs';
-import { noteClaims, noteValue } from '../dist/session-notes.js';
-import { brokerNotes } from '../dist/broker-notes.js';
+import { noteClaims, noteValue } from '../dist/sessions/session-notes.js';
+import { brokerNotes } from '../dist/broker/broker-notes.js';
 
 test('note mappers require an individual string match and preserve the actual matched value', () => {
   const p = { providerId: 'keycloak-oidc', alias: 'clinic', config: { syncMode: 'IMPORT' } };

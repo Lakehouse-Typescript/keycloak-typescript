@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { matches, noContent } from '../admin-helpers.js';
+import { matches, noContent } from '../admin/admin-helpers.js';
 import { fail, object, page, params, string, strings } from '../http.js';
 import type { Client, Data, Directory } from '../model.js';
 import { identityEntries, policyTargets, references } from './policies.js';

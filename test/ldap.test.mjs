@@ -1,4 +1,4 @@
-import { directoryId, idFilter, mappedValues } from '../dist/ldap-client.js';
+import { directoryId, idFilter, mappedValues } from '../dist/ldap/ldap-client.js';
 import { groupDefinition, roleDefinition } from './ldap-contract.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,7 +15,7 @@ import {
   endpoint,
   newMapper,
   provider,
-} from '../dist/ldap-config.js';
+} from '../dist/ldap/ldap-config.js';
 
 const bad = (e) => e.response?.status === 400;
 function definition() {
