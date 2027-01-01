@@ -1,6 +1,6 @@
 {
   "name": "keycloak-protocol",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Run a Keycloak-compatible identity server in Node.js to test OpenID Connect, SAML, and service accounts.",
   "keywords": [
     "keycloak",
