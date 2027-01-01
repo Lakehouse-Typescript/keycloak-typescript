@@ -11,6 +11,9 @@ import {
 import { enableAdminV2 } from './admin/admin-v2.js';
 import { enableParameters } from './claims/parameterized-scopes.js';
 import { configureKeyStores, type JavaKeyStores } from './certificates/java-keystore.js';
+export type { RealmLocation } from './realm/realm-files.js';
+export type { FlowOverrides } from './browser/flows.js';
+export type { Mapper } from './claims/scopes.js';
 export type { JavaKeyStores } from './certificates/java-keystore.js';
 import { enableDocker } from './integrations/docker-config.js';
 import { proxyTrust } from './certificates/proxy-trust.js';
