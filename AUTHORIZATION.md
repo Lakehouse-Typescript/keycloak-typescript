@@ -1,6 +1,6 @@
 # Delegated administration, authorization and SAML clients
 
-[Project overview and quick start](README.md)
+[Project overview](README.md) · [Quick start](README.md#quick-start) · [CLI](README.md#command-line) · [Features](FEATURES.md) · [Guide](GUIDE.md)
 
 - [Give a reviewer access to one user](#give-a-reviewer-access-to-one-user)
 - [Delegate administration of one client](#delegate-administration-of-one-client)

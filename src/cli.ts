@@ -42,7 +42,7 @@ Set KC_SPI_X509CERT_LOOKUP__PROVIDER to enable certificate forwarding from trust
 
 Options:
   -h, --help  Show this help
-  --version   Print the version
+  --version   Print the installed version
 
 Example:
   KC_HTTP_HOST=127.0.0.1 KC_HTTP_PORT=8081 ${cliName} start-dev`);

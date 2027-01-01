@@ -1,6 +1,6 @@
 # SAML and OpenID Connect identity providers
 
-[Project overview and quick start](README.md)
+[Project overview](README.md) · [Quick start](README.md#quick-start) · [CLI](README.md#command-line) · [Features](FEATURES.md) · [Guide](GUIDE.md)
 
 ## Sign in through a SAML identity provider
 

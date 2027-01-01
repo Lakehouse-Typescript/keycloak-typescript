@@ -1,6 +1,6 @@
 # Keycloak server configuration and operation
 
-[Project overview and quick start](README.md)
+[Project overview](README.md) · [Quick start](README.md#quick-start) · [CLI](README.md#command-line) · [Features](FEATURES.md)
 
 - [Local server options](#local-server-options)
 - [Move realms and users offline](#move-realms-and-users-offline)

@@ -8,7 +8,7 @@ Node.js 22.15+ · [`keycloak-protocol` on npm](https://www.npmjs.com/package/key
 
 ## Quick start
 
-Run these commands from the repository root to build the server and install its browser consoles. For HTTP APIs and sign-in forms alone, use `npm run build` in place of `npm run consoles`.
+Build the server and its browser consoles, then sign in with the initial administrator account. Run the build from the repository root. For HTTP APIs and sign-in forms alone, use `npm run build` in place of `npm run consoles`.
 
 ```sh
 npm ci
@@ -38,7 +38,18 @@ The package name is `keycloak-protocol` and the server command is `keycloak`. Us
 
 ## Install from source
 
-From the repository root, install this checkout in a temporary project. The last command prints the version of the installed `keycloak` CLI.
+### Run the local CLI
+
+After `npm install` and `npm run build` in the repository root, use these commands to see the options and version for `keycloak`.
+
+```sh
+npm run --silent cli -- --help
+npm run --silent cli -- --version
+```
+
+### Test the npm archive
+
+Pack the checkout and install the archive in a temporary project. The final command prints the version of `keycloak` from that project.
 
 ```sh
 npm install

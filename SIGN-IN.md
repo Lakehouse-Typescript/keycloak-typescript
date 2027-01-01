@@ -1,6 +1,6 @@
 # Registration, sign-in and user management
 
-[Project overview and quick start](README.md)
+[Project overview](README.md) · [Quick start](README.md#quick-start) · [CLI](README.md#command-line) · [Features](FEATURES.md) · [Guide](GUIDE.md)
 
 - [Registration and sign-in](#registration-and-sign-in)
 - [Email verification and password recovery](#email-verification-and-password-recovery)

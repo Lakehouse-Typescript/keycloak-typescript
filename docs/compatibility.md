@@ -1,5 +1,9 @@
 # Compatibility and verification
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [CLI](../README.md#command-line) · [Features](../FEATURES.md) · [Guide](../GUIDE.md)
+
+[Verified workflows](#verified-workflows) · [Local checks](#local-checks) · [Compare with Java](#compare-with-java) · [SQL checks](#sql-checks) · [Behavior and limits](#behavior-and-limits) · [Further work](#further-work)
+
 The baseline is [Keycloak 26.8.4](https://github.com/keycloak/keycloak/releases/tag/26.8.4). The behavioral references are the [Admin REST API](https://www.keycloak.org/docs-api/26.8.4/rest-api/index.html), the [OpenID Connect endpoints](https://www.keycloak.org/securing-apps/oidc-layers) and [standard token exchange](https://www.keycloak.org/securing-apps/token-exchange). The TypeScript server owns the HTTP handlers, authorization decisions, persistence and signing lifecycle. It uses JOSE for signed tokens, Argon2id for passwords and SimpleWebAuthn for WebAuthn ceremonies.
 
 ## Verified workflows

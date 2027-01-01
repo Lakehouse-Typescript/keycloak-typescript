@@ -1,6 +1,6 @@
 # Sessions, tokens and client policies
 
-[Project overview and quick start](README.md)
+[Project overview](README.md) · [Quick start](README.md#quick-start) · [CLI](README.md#command-line) · [Features](FEATURES.md) · [Guide](GUIDE.md)
 
 - [Remember a browser sign-in](#remember-a-browser-sign-in)
 - [Set application session timeouts](#set-application-session-timeouts)

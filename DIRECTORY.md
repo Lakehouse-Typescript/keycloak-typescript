@@ -1,6 +1,6 @@
 # LDAP directory integration and user profiles
 
-[Project overview and quick start](README.md)
+[Project overview](README.md) · [Quick start](README.md#quick-start) · [CLI](README.md#command-line) · [Features](FEATURES.md) · [Guide](GUIDE.md)
 
 ## Connect a read-only LDAP directory
 
