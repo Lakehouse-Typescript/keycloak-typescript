@@ -196,7 +196,7 @@ The [JavaScript adapter example](scripts/uma-adapter.mjs) uses `keycloak-js` to 
 
 Enable `userManagedAccessAllowed` on the realm to show **Resources** in the account console. Create a resource with `owner: { id: userId }`, `ownerManagedAccess: true` and the scopes the owner can share.
 
-When a requester redeems a UMA permission ticket, the server returns the approved scopes and records outstanding scopes for the owner to review. If all requested scopes need approval, the response is HTTP 403 with `access_denied` and `request_submitted`. Use `submit_request=false` to check access without creating a request.
+When a requester redeems a UMA permission ticket, the server returns the approved scopes and records outstanding scopes for the owner to review. If all requested scopes need approval, the response is HTTP 403 with `access_denied` and `request_submitted`. Use `submit_request=false` for a read-only access check.
 
 The owner can approve or revoke access in **Resources** or send a JSON array to `PUT /realms/{realm}/account/resources/{resourceId}/permissions` with their account token.
 

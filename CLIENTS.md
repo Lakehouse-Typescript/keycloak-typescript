@@ -469,7 +469,7 @@ await admin.clients.create({
 });
 ```
 
-**Continue** signs in as the account shown next to the certificate subject. **Ignore** opens the password form. **Try another way** lists both methods. A browser without a matching certificate opens the password form directly. Set `x509-cert-auth.confirmation-page-disallowed` to `'true'` in the execution config to sign in automatically when the certificate matches.
+**Continue** signs in as the account shown next to the certificate subject. **Ignore** opens the password form. **Try another way** lists both methods. When certificate matching fails, the browser opens the password form directly. Set `x509-cert-auth.confirmation-page-disallowed` to `'true'` in the execution config to sign in automatically when the certificate matches.
 
 For certificate-only access, create a top-level flow and set the X.509 execution to `REQUIRED`. To require OTP as well, add `auth-otp-form` as a required step in the same flow after the certificate. The [browser compatibility notes](docs/compatibility.md#x509-user-authentication) describe execution order, confirmation and additional factors.
 

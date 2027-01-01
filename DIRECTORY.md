@@ -203,7 +203,7 @@ await admin.components.update(ref, {
 });
 ```
 
-A retained account stays disabled until its directory entry returns. Once the same directory ID returns, the server uses the saved local enabled state. With removal enabled, cleanup ends sessions and removes the local account. A subsequent import gets a new local ID. A failed bind, unavailable directory or disabled provider preserves the local account and temporarily blocks authentication.
+A retained account stays disabled until its directory entry returns. Once the same directory ID returns, the server uses the saved local enabled state. With removal enabled, cleanup ends sessions and removes the local account. A subsequent import gets a new local ID. A failed bind, directory outage or disabled provider preserves the local account and temporarily blocks authentication.
 
 ### Map LDAP groups and inherited roles
 

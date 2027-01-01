@@ -8,7 +8,7 @@ Node.js 22.15+ · [`keycloak-protocol` on npm](https://www.npmjs.com/package/key
 
 ## Quick start
 
-Run these commands from the repository root to build the server and install its browser consoles. If you only need HTTP APIs and sign-in forms, replace `npm run consoles` with `npm run build`.
+Run these commands from the repository root to build the server and install its browser consoles. For HTTP APIs and sign-in forms alone, use `npm run build` in place of `npm run consoles`.
 
 ```sh
 npm ci

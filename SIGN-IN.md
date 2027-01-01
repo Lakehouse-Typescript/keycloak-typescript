@@ -254,7 +254,7 @@ The same method picker works in [external sign-in flows](PROVIDERS.md#require-a-
 
 ### Give users a backup sign-in method
 
-Recovery codes let a user sign in when their phone or security key is unavailable. Each set contains 12 numbered codes. During setup, save the list in a private place using **Print**, **Download** or **Copy**, then confirm that you saved it. At sign-in, choose **Try another way** and enter the requested code. The server accepts each code once, in list order.
+Recovery codes give users a backup sign-in method for times when they lose access to their phone or security key. Each set contains 12 numbered codes. During setup, save the list in a private place using **Print**, **Download** or **Copy**, then confirm that you saved it. At sign-in, choose **Try another way** and enter the requested code. The server accepts each code once, in list order.
 
 Like Java Keycloak, a new realm offers **Recovery Authentication Codes** as a required action. To accept codes at sign-in, enable **Recovery Authentication Code Form** as an alternative in a copy of the browser flow. This example uses the official admin client with the destination realm selected.
 
