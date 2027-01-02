@@ -3,12 +3,9 @@ import type { DB } from '../database.js';
 import type { Directory, Realm } from '../model.js';
 import { noContent, type Query } from '../admin/admin-helpers.js';
 import { fail, found, object, string } from '../http.js';
+import { localeName } from './locale-name.js';
+export { localeName } from './locale-name.js';
 
-export function localeName(value: unknown) {
-  const name = string(value, 'locale', 64);
-  if (!/^[a-zA-Z]{2,8}(?:[-_][a-zA-Z0-9]{1,8})*$/.test(name)) fail(400, 'Invalid locale');
-  return name;
-}
 function languageTag(raw: string) {
   if (!/^[a-zA-Z]{2,8}(?:[-_][a-zA-Z0-9]{1,8})*$/.test(raw) || raw.length > 64) return;
   try {

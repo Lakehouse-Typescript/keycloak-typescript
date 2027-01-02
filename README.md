@@ -1,4 +1,4 @@
-# Keycloak TypeScript
+# Keycloak TypeScript - Test OpenID Connect and SAML sign-in locally
 
 Test sign-in locally with a Keycloak-compatible server running in Node.js. Create a realm, register an OpenID Connect or SAML client and inspect the claims your application receives.
 

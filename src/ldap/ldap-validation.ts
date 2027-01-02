@@ -14,7 +14,7 @@ import {
 import { validMailbox } from '../mail/mail.js';
 import { digest, fail, string } from '../http.js';
 import type { DB } from '../database.js';
-import { Directory, type User } from '../model.js';
+import type { Directory, User } from '../model.js';
 
 export class ConcurrentDirectoryImport extends Error {}
 
@@ -220,7 +220,7 @@ async function removeMissing(dir: Directory, p: Provider, missing: Linked[]) {
         .forUpdate()
         .first('data');
       if (current?.data !== JSON.stringify(p)) return removed;
-      const scoped = new Directory(tx, dir.realm, dir.logoutBatch, dir.sectorOrigins, dir.updater, dir.ldap);
+      const scoped = dir.withTransaction(tx);
       // Recheck misses under the provider lock before removing any sessions or account state.
       const confirmed = await check(scoped, p, missing);
       for (const { user, uuid } of missing) {

@@ -29,6 +29,8 @@ import { randomUUID } from 'node:crypto';
 import type { DB } from '../database.js';
 import type { Client, Directory, Realm, User } from '../model.js';
 import { fail, found, object } from '../http.js';
+import { brokerFlowAlias, reviewSetting } from './broker-flow-settings.js';
+export { brokerFlowAlias, reviewSetting } from './broker-flow-settings.js';
 
 export type Requirement = 'REQUIRED' | 'ALTERNATIVE' | 'CONDITIONAL' | 'DISABLED';
 export interface Step {
@@ -330,8 +332,6 @@ export function registrationFlow() {
     { ...execution('registration-page-form', 'REQUIRED', 10), flow: form },
   ]);
 }
-export const brokerFlowAlias = 'first broker login';
-export const reviewSetting = 'update.profile.on.first.login';
 export function addBrokerFlow(state: Authentication) {
   if (allFlows(state.flows).some((f) => f.alias === brokerFlowAlias)) return;
   const configured = (
